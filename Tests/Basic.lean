@@ -24,9 +24,11 @@ import Tests.CekRuns
 import Tests.DataComparison
 import Tests.DecidableEq
 import Tests.UPLC.ArrayCosting
-import Tests.Issues.Issue85
+import Tests.UPLC.BuiltinUnlifting
 
 import Tests.BlasterProofs
+import Tests.Issues.Issue84
+import Tests.Issues.Issue85
 
 import Tests.Issues.Issue31
 import Tests.Issues.Issue32
