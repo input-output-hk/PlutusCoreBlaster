@@ -47,7 +47,10 @@ private def bs (s : String) : CekValue := .VCon (.ByteString ⟨s⟩)
 private def unit : CekValue := .VCon .Unit
 private def bool (b : Bool) : CekValue := .VCon (.Bool b)
 private def str (s : String) : CekValue := .VCon (.String s)
-private def ints (ns : List Int) : CekValue := .VCon (.ConstList (ns.map .Integer))
+private def ints (ns : List Int) : CekValue :=
+  .VCon (.ConstList (.AtomicType .TypeInteger) (ns.map .Integer))
+private def bools (bs : List Bool) : CekValue :=
+  .VCon (.ConstList (.AtomicType .TypeBool) (bs.map .Bool))
 /-- `(lam x x)`: a value, but not a constant. -/
 private def lam : CekValue := .VLam (.Var 0) []
 
@@ -75,7 +78,12 @@ private def cases : List Case :=
   , ⟨"mapData ([] : list data)", .defaultFunSemanticsVariantE, .MapData,
       [.VCon (.ConstDataList [])], false⟩
   , ⟨"writeBits #00 [True] True", .defaultFunSemanticsVariantE, .WriteBits,
-      [bs "\x00", .VCon (.ConstList [.Bool true]), bool true], false⟩
+      [bs "\x00", bools [true], bool true], false⟩
+    -- A list's element type is checked even when the list is empty.
+  , ⟨"writeBits #00 ([] : list bool) True", .defaultFunSemanticsVariantE, .WriteBits,
+      [bs "\x00", bools [], bool true], false⟩
+  , ⟨"bls12_381_G1_multiScalarMul ([] : list integer) []", .defaultFunSemanticsVariantE,
+      .Bls12_381_G1_multiScalarMul, [ints [], ints []], false⟩
     -- A polymorphic argument must be a constant, unless it is a type variable.
   , ⟨"headList (lam x x)", .defaultFunSemanticsVariantE, .HeadList, [lam], false⟩
   , ⟨"ifThenElse True (lam x x) (lam x x)", .defaultFunSemanticsVariantE, .IfThenElse,
@@ -86,7 +94,9 @@ private def cases : List Case :=
   , ⟨"headList []", .defaultFunSemanticsVariantE, .HeadList, [ints []], true⟩
   , ⟨"fstPair ()", .defaultFunSemanticsVariantE, .FstPair, [unit], true⟩
   , ⟨"mkCons 1 [True]", .defaultFunSemanticsVariantE, .MkCons,
-      [int 1, .VCon (.ConstList [.Bool true])], true⟩
+      [int 1, bools [true]], true⟩
+  , ⟨"mkCons 1 ([] : list bool)", .defaultFunSemanticsVariantE, .MkCons,
+      [int 1, bools []], true⟩
   , ⟨"divideInteger 1 0", .defaultFunSemanticsVariantE, .DivideInteger, [int 1, int 0], true⟩
   , ⟨"lengthOfArray [1]", .defaultFunSemanticsVariantE, .LengthOfArray, [ints [1]], true⟩
     -- `Int` arguments: [-2^63, 2^63 - 1], in every variant.
@@ -99,7 +109,7 @@ private def cases : List Case :=
   , ⟨"sliceByteString (-2^63 - 1) 1 #00 (A)", .defaultFunSemanticsVariantA, .SliceByteString,
       [int (-2^63 - 1), int 1, bs "\x00"], false⟩
   , ⟨"indexArray [1] 2^63", .defaultFunSemanticsVariantE, .IndexArray,
-      [.VCon (.ConstArray [.Integer 1]), int (2^63)], false⟩
+      [.VCon (.ConstArray (.AtomicType .TypeInteger) [.Integer 1]), int (2^63)], false⟩
     -- `Word8`: `consByteString` under C and E, `replicateByte`'s byte.
   , ⟨"consByteString 255 # (C)", .defaultFunSemanticsVariantC, .ConsByteString,
       [int 255, bs ""], true⟩

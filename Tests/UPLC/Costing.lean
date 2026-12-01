@@ -19,7 +19,7 @@ example (args : List PlutusCore.UPLC.CekValue.CekValue) (i : Nat) :
 example (args : List PlutusCore.UPLC.CekValue.CekValue) (i : Nat) :
     argListLen args i = (if h : i < args.length then
       match args.get ⟨i, h⟩ with
-      | .VCon (.ConstList cs) => cs.length
+      | .VCon (.ConstList _ cs) => cs.length
       | _ => 0
     else 0) := by
   unfold argListLen
@@ -30,18 +30,18 @@ example (args : List PlutusCore.UPLC.CekValue.CekValue) (i : Nat) :
 
 #blaster [∀ n : Int, argSize [.VCon (.Integer n)] 0 = integerSize n]
 #blaster [∀ n : Int, minArgSize [.VCon (.Integer n), .VCon (.Integer 0)] = 1]
-#blaster [∀ cs : List PlutusCore.UPLC.Term.Const,
-  argListLen [.VCon (.ConstList cs)] 0 = cs.length]
+#blaster [∀ (t : PlutusCore.UPLC.Term.BuiltinType) (cs : List PlutusCore.UPLC.Term.Const),
+  argListLen [.VCon (.ConstList t cs)] 0 = cs.length]
 #blaster [∀ n : Int, argSize [.VCon (.Integer n)] 1 = 1]
-#blaster [∀ cs : List PlutusCore.UPLC.Term.Const,
-  argListLen [.VCon (.ConstList cs)] 1 = 0]
+#blaster [∀ (t : PlutusCore.UPLC.Term.BuiltinType) (cs : List PlutusCore.UPLC.Term.Const),
+  argListLen [.VCon (.ConstList t cs)] 1 = 0]
 
 -- Lists are measured by length (`ExMemoryUsage [a]`), whatever their elements, so
 -- `listToArray` costs the same for every list form of the same length.
-#blaster [∀ cs : List PlutusCore.UPLC.Term.Const,
-  argSize [.VCon (.ConstList cs)] 0 = cs.length]
-#blaster [∀ cs : List PlutusCore.UPLC.Term.Const,
-  builtinCostsE .ListToArray [.VCon (.ConstList cs)] = ⟨⟨1000 + 24838 * cs.length⟩, ⟨7 + cs.length⟩⟩]
+#blaster [∀ (t : PlutusCore.UPLC.Term.BuiltinType) (cs : List PlutusCore.UPLC.Term.Const),
+  argSize [.VCon (.ConstList t cs)] 0 = cs.length]
+#blaster [∀ (t : PlutusCore.UPLC.Term.BuiltinType) (cs : List PlutusCore.UPLC.Term.Const),
+  builtinCostsE .ListToArray [.VCon (.ConstList t cs)] = ⟨⟨1000 + 24838 * cs.length⟩, ⟨7 + cs.length⟩⟩]
 #blaster [∀ ds : List PlutusCore.Data.Data,
   builtinCostsE .ListToArray [.VCon (.ConstDataList ds)] = ⟨⟨1000 + 24838 * ds.length⟩, ⟨7 + ds.length⟩⟩]
 #blaster [∀ ps : List (PlutusCore.Data.Data × PlutusCore.Data.Data),

@@ -14,22 +14,19 @@ open CekValue
 
 def lengthOfArray (Vs : List CekValue) : Option CekValue :=
   match Vs with
-  | [.VCon (.ConstArray a)] => PLC.lengthOfArray a |> Int.ofNat |> .Integer |> .VCon |> .some
-  | _                       => none
+  | [.VCon (.ConstArray _ a)] => PLC.lengthOfArray a |> Int.ofNat |> .Integer |> .VCon |> .some
+  | _                         => none
 
 def listToArray (Vs : List CekValue) : Option CekValue :=
   match Vs with
-  | [.VCon (.ConstList l)]         =>               l |> PLC.listToArray |> .ConstArray |> .VCon |> some
-  | [.VCon (.ConstDataList l)]     => .Data     <$> l |> PLC.listToArray |> .ConstArray |> .VCon |> some
-  | [.VCon (.ConstPairDataList l)] => .PairData <$> l |> PLC.listToArray |> .ConstArray |> .VCon |> some
+  | [.VCon (.ConstList t l)]       =>               l |> PLC.listToArray |> .ConstArray t                       |> .VCon |> some
+  | [.VCon (.ConstDataList l)]     => .Data     <$> l |> PLC.listToArray |> .ConstArray (.AtomicType .TypeData) |> .VCon |> some
+  | [.VCon (.ConstPairDataList l)] => .PairData <$> l |> PLC.listToArray |> .ConstArray .dataPair               |> .VCon |> some
   | _                              => none
 
 def indexArray (Vs : List CekValue) : Option CekValue :=
   match Vs with
-  | [.VCon (.Integer i), .VCon (.ConstArray a)] =>
-      match i with
-      | .ofNat   n => .VCon <$> PLC.indexArray a n
-      | .negSucc _ => none
-  | _ => none
+  | [.VCon (.Integer (.ofNat n)), .VCon (.ConstArray _ a)] => .VCon <$> PLC.indexArray a n
+  | _                                                      => none
 
 end PlutusCore.UPLC.BuiltinFunctions.Array

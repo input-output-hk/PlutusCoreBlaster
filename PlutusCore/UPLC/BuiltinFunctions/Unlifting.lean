@@ -24,15 +24,13 @@ Reading an argument fails when
 
 A polymorphic argument such as `SomeConstant uni [a]` only has to be a constant:
 the builtin checks that it is a list itself, so that failure is charged.
+A monomorphic list such as `[Integer]` must have that element type, even when it
+is empty.
 
 `argTypes` records the argument types of every builtin's 1.64 denotation, per
 semantics variant. `evaluateBuiltinFunction` runs a builtin only if
 `argumentsReadable` holds, and the budgeted machine charges the builtin's cost
 only then (`builtinCallCost` in `CekMachine.lean`).
-
-Limitation: a list's element type is part of its type in 1.64, but
-`Const.ConstList` does not record it. So an empty `ConstList` is read as a list of
-any element type, e.g. as the `[Integer]` of `writeBits`.
 -/
 
 namespace PlutusCore.UPLC.BuiltinFunctions.Unlifting
@@ -104,9 +102,9 @@ def readableConst : ArgType → Const → Bool
   | .value            , .Value                _ => true
   | .dataList         , .ConstDataList        _ => true
   | .dataPairList     , .ConstPairDataList    _ => true
-  | .integerList      , .ConstList           xs => xs.all (λ | .Integer              _ => true | _ => false)
-  | .g1List           , .ConstList           xs => xs.all (λ | .Bls12_381_G1_element _ => true | _ => false)
-  | .g2List           , .ConstList           xs => xs.all (λ | .Bls12_381_G2_element _ => true | _ => false)
+  | .integerList      , .ConstList          t _ => t == .AtomicType .TypeInteger
+  | .g1List           , .ConstList          t _ => t == .AtomicType .TypeBls12_381_G1_element
+  | .g2List           , .ConstList          t _ => t == .AtomicType .TypeBls12_381_G2_element
   | .constant         , _                       => true
   | .any              , _                       => true
   | _                 , _                       => false

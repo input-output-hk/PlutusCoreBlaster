@@ -44,16 +44,38 @@ mutual
     | TypePair  : BuiltinType → BuiltinType → TypeOperator
 end
 
+deriving instance DecidableEq for BuiltinType
+
+instance : Repr AtomicType where
+  reprPrec t _ :=
+    match t with
+    | .TypeInteger              => "Integer"
+    | .TypeByteString           => "ByteString"
+    | .TypeString               => "String"
+    | .TypeBool                 => "Bool"
+    | .TypeUnit                 => "Unit"
+    | .TypeData                 => "Data"
+    | .TypeValue                => "Value"
+    | .TypeBls12_381_G1_element => "Bls12_381_G1_element"
+    | .TypeBls12_381_G2_element => "Bls12_381_G2_element"
+    | .TypeBls12_381_MlResult   => "Bls12_381_MlResult"
+
+deriving instance Repr for BuiltinType
+
+/-- `(pair data data)` -/
+abbrev BuiltinType.dataPair : BuiltinType :=
+  .TypeOperator (.TypePair (.AtomicType .TypeData) (.AtomicType .TypeData))
+
 inductive Const
   | Integer               : Integer → Const
   | ByteString            : ByteString → Const
   | String                : String → Const
   | Unit                  : Const
   | Bool                  : Bool → Const
-  | ConstList             : List Const → Const
+  | ConstList             : BuiltinType → List Const → Const
   | ConstDataList         : List Data → Const          -- NOTE: Added to properly implement builtins evaluation and to avoid using List.map
   | ConstPairDataList     : List (Data × Data) → Const -- NOTE: Added to properly implement builtins evaluation and to avoid using List.map
-  | ConstArray            : List Const → Const         -- TODO: Replace list with array once Blaster adds support
+  | ConstArray            : BuiltinType → List Const → Const -- TODO: Replace list with array once Blaster adds support
   | Pair                  : Const × Const → Const
   | PairData              : Data × Data → Const        -- NOTE: Added to properly implement builtins evaluation and to avoid using List.map
   | Data                  : Data → Const
@@ -62,6 +84,26 @@ inductive Const
   | Bls12_381_G2_element  : BLS12_381_G2_Element → Const
   | Bls12_381_MlResult    : BLS12_381_MlResult   → Const
 deriving Repr
+
+/-- The type of a constant. `ConstDataList`, `ConstPairDataList` and `PairData`
+    have types `(list data)`, `(list (pair data data))` and `(pair data data)`. -/
+def Const.type : Const → BuiltinType
+  | .Integer _              => .AtomicType .TypeInteger
+  | .ByteString _           => .AtomicType .TypeByteString
+  | .String _               => .AtomicType .TypeString
+  | .Unit                   => .AtomicType .TypeUnit
+  | .Bool _                 => .AtomicType .TypeBool
+  | .ConstList t _          => .TypeOperator (.TypeList t)
+  | .ConstDataList _        => .TypeOperator (.TypeList (.AtomicType .TypeData))
+  | .ConstPairDataList _    => .TypeOperator (.TypeList .dataPair)
+  | .ConstArray t _         => .TypeOperator (.TypeArray t)
+  | .Pair (a, b)            => .TypeOperator (.TypePair a.type b.type)
+  | .PairData _             => .dataPair
+  | .Data _                 => .AtomicType .TypeData
+  | .Value _                => .AtomicType .TypeValue
+  | .Bls12_381_G1_element _ => .AtomicType .TypeBls12_381_G1_element
+  | .Bls12_381_G2_element _ => .AtomicType .TypeBls12_381_G2_element
+  | .Bls12_381_MlResult _   => .AtomicType .TypeBls12_381_MlResult
 
 
 inductive BuiltinFun

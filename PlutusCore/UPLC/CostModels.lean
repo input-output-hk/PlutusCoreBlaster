@@ -161,10 +161,10 @@ def constSize (c : Const) : Nat :=
   | Const.Bool _ => 1
   -- Haskell measures lists and arrays by their length, not their contents
   -- (`ExMemoryUsage [a]` and `ExMemoryUsage (Vector a)`).
-  | Const.ConstList cs => cs.length
+  | Const.ConstList _ cs => cs.length
   | Const.ConstDataList ds => ds.length
   | Const.ConstPairDataList ps => ps.length
-  | Const.ConstArray cs => cs.length
+  | Const.ConstArray _ cs => cs.length
   | Const.Pair (c1, c2) => constSize c1 + constSize c2
   | Const.PairData (d1, d2) => dataSize d1 + dataSize d2
   | Const.Data d => dataSize d
@@ -210,7 +210,7 @@ def argListLen (args : List CekValue) (i : Nat) : Nat :=
   match args[i]? with
   | some arg =>
     match arg with
-    | .VCon (.ConstList cs) => cs.length
+    | .VCon (.ConstList _ cs) => cs.length
     | _ => 0
   | none => 0
 
