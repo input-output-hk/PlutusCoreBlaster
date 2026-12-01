@@ -143,6 +143,7 @@ example : programFromString? "(program 1.0.0 (con (pair integer bool) (12345, Tr
   Version 1.0.0
   (PlutusCore.UPLC.Term.Term.Const
     (PlutusCore.UPLC.Term.Const.ConstList
+      (PlutusCore.UPLC.Term.BuiltinType.AtomicType String)
       [PlutusCore.UPLC.Term.Const.String "z ∈ ℝ ⇒ x² ≥ 0; z ∈ ℂ",
        PlutusCore.UPLC.Term.Const.String "x ∈ ℝ ⇒ x² ≥ 0; z ∈ ℂ\\ℝ ⇒ z² ∉ {x ∈ ℝ: x ≥ 0}.",
        PlutusCore.UPLC.Term.Const.String "\\",

@@ -77,27 +77,35 @@ example : decodeNat ([true]  ++ [false, false, false, false, false, false, false
 #guard_msgs in
 #eval decodeProgramFromHexString "010000480a81"
 
-/-- info: some (Program.Program (Version.Version 1 0 0) (Term.Term.Const (Const.ConstList []))) -/
+/-- info: some
+  (Program.Program (Version.Version 1 0 0)
+    (Term.Term.Const (Const.ConstList (BuiltinType.AtomicType AtomicType.TypeInteger) [])))
+-/
 #guard_msgs in
 #eval decodeProgramFromHexString "0100004bd601"
 
-/-- info: some (Program.Program (Version.Version 1 0 0) (Term.Term.Const (Const.ConstList []))) -/
+/-- info: some
+  (Program.Program (Version.Version 1 0 0)
+    (Term.Term.Const
+      (Const.ConstList
+        (BuiltinType.TypeOperator (TypeOperator.TypeList (BuiltinType.AtomicType AtomicType.TypeInteger))) [])))
+-/
 #guard_msgs in
 #eval decodeProgramFromHexString "0100004bd6f581"
 
 -- Aiken's Flat encoder emits these typed empty lists. BLS elements themselves
 -- cannot be serialized, but decoding an empty list never decodes an element.
 #guard match decodeProgramFromHexString "0101004bd721" with
-  | some (.Program _ (.Const (.ConstList []))) => true
+  | some (.Program _ (.Const (.ConstList (.AtomicType .TypeBls12_381_G1_element) []))) => true
   | _ => false
 
 #guard match decodeProgramFromHexString "0101004bd741" with
-  | some (.Program _ (.Const (.ConstList []))) => true
+  | some (.Program _ (.Const (.ConstList (.AtomicType .TypeBls12_381_G2_element) []))) => true
   | _ => false
 
 -- The reference Plutus type decoder also recognizes the ML result tag.
 #guard match decodeProgramFromHexString "0101004bd761" with
-  | some (.Program _ (.Const (.ConstList []))) => true
+  | some (.Program _ (.Const (.ConstList (.AtomicType .TypeBls12_381_MlResult) []))) => true
   | _ => false
 
 -- Setting the list's element-present bit requires decoding a BLS value,
@@ -108,7 +116,8 @@ example : decodeNat ([true]  ++ [false, false, false, false, false, false, false
 
 -- A nonempty outer list can still contain an empty BLS-typed inner list.
 #guard match decodeProgramFromHexString "0101004bd6f5ca01" with
-  | some (.Program _ (.Const (.ConstList [.ConstList []]))) => true
+  | some (.Program _ (.Const (.ConstList (.TypeOperator (.TypeList (.AtomicType .TypeBls12_381_G1_element)))
+      [.ConstList (.AtomicType .TypeBls12_381_G1_element) []]))) => true
   | _ => false
 
 -- Direct BLS constants likewise have no Flat value decoder.
@@ -116,11 +125,17 @@ example : decodeNat ([true]  ++ [false, false, false, false, false, false, false
 #guard (decodeProgramFromHexString "0101004d01").isNone
 #guard (decodeProgramFromHexString "0101004d81").isNone
 
-/-- info: some (Program.Program (Version.Version 1 0 0) (Term.Term.Const (Const.ConstArray []))) -/
+/-- info: some
+  (Program.Program (Version.Version 1 0 0)
+    (Term.Term.Const (Const.ConstArray (BuiltinType.AtomicType AtomicType.TypeInteger) [])))
+-/
 #guard_msgs in
 #eval decodeProgramFromHexString "0100004bf201"
 
-/-- info: some (Program.Program (Version.Version 1 0 0) (Term.Term.Const (Const.ConstArray [Const.Integer 16]))) -/
+/-- info: some
+  (Program.Program (Version.Version 1 0 0)
+    (Term.Term.Const (Const.ConstArray (BuiltinType.AtomicType AtomicType.TypeInteger) [Const.Integer 16])))
+-/
 #guard_msgs in
 #eval decodeProgramFromHexString "0100004bf20901"
 
@@ -128,8 +143,13 @@ example : decodeNat ([true]  ++ [false, false, false, false, false, false, false
   (Program.Program (Version.Version 1 0 0)
     (Term.Term.Const
       (Const.ConstList
-        [Const.ConstList [Const.Integer 0], Const.ConstList [Const.Integer 0, Const.Integer 1, Const.Integer 2],
-          Const.ConstList [Const.Integer 4, Const.Integer 5, Const.Integer 2]]))) -/
+        (BuiltinType.TypeOperator (TypeOperator.TypeList (BuiltinType.AtomicType AtomicType.TypeInteger)))
+        [Const.ConstList (BuiltinType.AtomicType AtomicType.TypeInteger) [Const.Integer 0],
+          Const.ConstList (BuiltinType.AtomicType AtomicType.TypeInteger)
+            [Const.Integer 0, Const.Integer 1, Const.Integer 2],
+          Const.ConstList (BuiltinType.AtomicType AtomicType.TypeInteger)
+            [Const.Integer 4, Const.Integer 5, Const.Integer 2]])))
+-/
 #guard_msgs in
 #eval decodeProgramFromHexString "0100004bd6f583006010282308854101"
 
@@ -166,7 +186,7 @@ private def bstr (s : String) : PlutusCore.ByteString.ByteString := ⟨s⟩
 
 -- (con (list value) [[(#aa, [(#bb, 5)])]])
 #guard match decodeProgramFromHexString "0101004bd7ad01aa008101bb000a01" with
-  | some (.Program _ (.Const (.ConstList [.Value v]))) => v == [(bstr "\xaa", [(bstr "\xbb", 5)])]
+  | some (.Program _ (.Const (.ConstList (.AtomicType .TypeValue) [.Value v]))) => v == [(bstr "\xaa", [(bstr "\xbb", 5)])]
   | _ => false
 
 -- Rejected by the 1.64 decoder:

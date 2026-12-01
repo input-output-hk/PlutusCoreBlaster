@@ -61,22 +61,22 @@ private def valueToExpr (v : Value) : Expr :=
     (PlutusCore.Value.toAssocList v)
 
 partial def constToExpr : Const → Expr
-  | .Integer              i => .app (.const ``Const.Integer              []) (toExpr i)
-  | .ByteString           b => .app (.const ``Const.ByteString           []) (toExpr b)
-  | .String               s => .app (.const ``Const.String               []) (toExpr s)
-  | .Unit                   =>       .const ``Const.Unit                 []
-  | .Bool                 b => .app (.const ``Const.Bool                 []) (toExpr b)
-  | .ConstList            l => .app (.const ``Const.ConstList            []) (listToExpr (α := Const) (.const ``Const []) constToExpr l)
-  | .ConstDataList        l => .app (.const ``Const.ConstDataList        []) (toExpr l)
-  | .ConstPairDataList    l => .app (.const ``Const.ConstPairDataList    []) (toExpr l)
-  | .ConstArray           a => .app (.const ``Const.ConstArray           []) (listToExpr (α := Const) (.const ``Const []) constToExpr a)
-  | .Pair                 p => .app (.const ``Const.Pair                 []) (pairToExpr (α := Const) (β := Const) (.const ``Const []) (.const ``Const []) constToExpr constToExpr p)
-  | .PairData             p => .app (.const ``Const.PairData             []) (toExpr p)
-  | .Data                 d => .app (.const ``Const.Data                 []) (toExpr d)
-  | .Value                v => .app (.const ``Const.Value                []) (valueToExpr v)
-  | .Bls12_381_G1_element p => .app (.const ``Const.Bls12_381_G1_element []) (toExpr p)
-  | .Bls12_381_G2_element q => .app (.const ``Const.Bls12_381_G2_element []) (toExpr q)
-  | .Bls12_381_MlResult   r => .app (.const ``Const.Bls12_381_MlResult   []) (toExpr r)
+  | .Integer              i => .app   (.const ``Const.Integer              []) (toExpr i)
+  | .ByteString           b => .app   (.const ``Const.ByteString           []) (toExpr b)
+  | .String               s => .app   (.const ``Const.String               []) (toExpr s)
+  | .Unit                   =>         .const ``Const.Unit                 []
+  | .Bool                 b => .app   (.const ``Const.Bool                 []) (toExpr b)
+  | .ConstList          t l => mkApp2 (.const ``Const.ConstList            []) (toExpr t) (listToExpr (α := Const) (.const ``Const []) constToExpr l)
+  | .ConstDataList        l => .app   (.const ``Const.ConstDataList        []) (toExpr l)
+  | .ConstPairDataList    l => .app   (.const ``Const.ConstPairDataList    []) (toExpr l)
+  | .ConstArray         t a => mkApp2 (.const ``Const.ConstArray           []) (toExpr t) (listToExpr (α := Const) (.const ``Const []) constToExpr a)
+  | .Pair                 p => .app   (.const ``Const.Pair                 []) (pairToExpr (α := Const) (β := Const) (.const ``Const []) (.const ``Const []) constToExpr constToExpr p)
+  | .PairData             p => .app   (.const ``Const.PairData             []) (toExpr p)
+  | .Data                 d => .app   (.const ``Const.Data                 []) (toExpr d)
+  | .Value                v => .app   (.const ``Const.Value                []) (valueToExpr v)
+  | .Bls12_381_G1_element p => .app   (.const ``Const.Bls12_381_G1_element []) (toExpr p)
+  | .Bls12_381_G2_element q => .app   (.const ``Const.Bls12_381_G2_element []) (toExpr q)
+  | .Bls12_381_MlResult   r => .app   (.const ``Const.Bls12_381_MlResult   []) (toExpr r)
 
 instance : ToExpr Const where
   toTypeExpr := .const ``Const []

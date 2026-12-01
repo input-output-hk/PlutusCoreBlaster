@@ -33,7 +33,9 @@ import Tests.Issues.Issue85
 import Tests.Issues.Issue31
 import Tests.Issues.Issue32
 import Tests.Issues.Issue33
+import Tests.Issues.Issue37
 import Tests.Issues.Issue86
+import Tests.Issues.Issue92
 
 -- The conformance test suite (Tests.Conformance) is intentionally NOT imported
 -- here. It is built and run only by the manual `ci-conformance` workflow,
