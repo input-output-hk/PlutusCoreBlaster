@@ -14,7 +14,7 @@ open PlutusCore.UPLC.Term
     plutus-version  PV 5–8 (preConway)  PV 9–10 (postConwayPreVanRossem)  PV ≥ 11 (postVanRossem)
                  1                   A                                 B                        D
                  2                   A                                 B                        D
-                 3                   —                                 C                        E
+                 3                   -                                 C                        E
 
   PlutusV3 is only available from protocol version 9.
 
@@ -28,6 +28,7 @@ inductive PlutusVersion
   | plutusV1
   | plutusV2
   | plutusV3
+deriving DecidableEq, Repr
 
 instance : Inhabited PlutusVersion where
   default := .plutusV3
