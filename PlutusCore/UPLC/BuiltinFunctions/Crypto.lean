@@ -1,13 +1,14 @@
 import PlutusCore.Crypto.BLS12_381.G1
 import PlutusCore.Crypto.BLS12_381.G2
 import PlutusCore.Crypto.BLS12_381.Pairing
-
-import PlutusCore.Crypto.Hash
 import PlutusCore.Crypto.Ed25519
+import PlutusCore.Crypto.Hash
 import PlutusCore.Crypto.Secp256k1
+import PlutusCore.Default
+import PlutusCore.UPLC.BuiltinFunctions.Bounds
+import PlutusCore.UPLC.BuiltinFunctions.Utils
 import PlutusCore.UPLC.CekValue
 import PlutusCore.UPLC.Term
-import PlutusCore.UPLC.BuiltinFunctions.Utils
 
 namespace PlutusCore.UPLC.BuiltinFunctions.Crypto
 
@@ -58,12 +59,14 @@ namespace PLC
     )
 end PLC
 
-open PlutusCore.UPLC.CekValue
-open PlutusCore.UPLC.Term
-open PlutusCore.UPLC.BuiltinFunctions.Utils
 open PlutusCore.Crypto.BLS12_381.G1 (BLS12_381_G1_Element)
 open PlutusCore.Crypto.BLS12_381.G2 (BLS12_381_G2_Element)
+open PlutusCore.Default (BuiltinSemanticsVariant)
 open PlutusCore.Integer (Integer)
+open PlutusCore.UPLC.BuiltinFunctions.Bounds (ensurable)
+open PlutusCore.UPLC.BuiltinFunctions.Utils
+open PlutusCore.UPLC.CekValue
+open PlutusCore.UPLC.Term
 
 -- Hash functions
 
@@ -123,8 +126,23 @@ def bls12381G1Neg : List CekValue → Option CekValue
   | [.VCon (.Bls12_381_G1_element x)] => PLC.bls12_381_G1_neg x |> .Bls12_381_G1_element |> .VCon |> .some
   | _ => none
 
-def bls12381G1ScalarMul : List CekValue → Option CekValue
-  | [.VCon (.Bls12_381_G1_element y), .VCon (.Integer x)] => PLC.bls12_381_G1_scalarMul x y |> .Bls12_381_G1_element |> .VCon |> .some
+private def msmScalarBound : Int := (2 : Int) ^ (4095 : Nat)
+
+/-- Whether `n` lies in [-2^4095, 2^4095 - 1], i.e. fits in 512 bytes
+    (`msmScalarOutOfBounds` in 1.64's `Crypto/BLS12_381/Bounds.hs`). The scalars
+    of `multiScalarMul` must, and so must the scalar of `scalarMul` under
+    variants D and E. -/
+private def msmScalarInBounds (n : Int) : Bool :=
+  n ≥ -msmScalarBound && n < msmScalarBound
+
+/-- Under variants D and E, 1.64 fails unless the scalar is in bounds
+    (`scalarMulE` in `Crypto/BLS12_381/G1.hs`). The arguments can be read, so the
+    failure is charged. Variants A–C accept any scalar. -/
+def bls12381G1ScalarMul (semanticsVariant : BuiltinSemanticsVariant) : List CekValue → Option CekValue
+  | [.VCon (.Bls12_381_G1_element y), .VCon (.Integer x)] =>
+      if ensurable semanticsVariant && !msmScalarInBounds x
+        then none
+        else PLC.bls12_381_G1_scalarMul x y |> .Bls12_381_G1_element |> .VCon |> .some
   | _ => none
 
 def bls12381G1Equal : List CekValue → Option CekValue
@@ -151,8 +169,12 @@ def bls12381G2Neg : List CekValue → Option CekValue
   | [.VCon (.Bls12_381_G2_element x)] => PLC.bls12_381_G2_neg x |> .Bls12_381_G2_element |> .VCon |> .some
   | _ => none
 
-def bls12381G2ScalarMul : List CekValue → Option CekValue
-  | [.VCon (.Bls12_381_G2_element y), .VCon (.Integer x)] => PLC.bls12_381_G2_scalarMul x y |> .Bls12_381_G2_element |> .VCon |> .some
+/-- Bounded as `bls12381G1ScalarMul` is (`scalarMulE` in `Crypto/BLS12_381/G2.hs`). -/
+def bls12381G2ScalarMul (semanticsVariant : BuiltinSemanticsVariant) : List CekValue → Option CekValue
+  | [.VCon (.Bls12_381_G2_element y), .VCon (.Integer x)] =>
+      if ensurable semanticsVariant && !msmScalarInBounds x
+        then none
+        else PLC.bls12_381_G2_scalarMul x y |> .Bls12_381_G2_element |> .VCon |> .some
   | _ => none
 
 def bls12381G2Equal : List CekValue → Option CekValue
@@ -170,12 +192,6 @@ def bls12381G2Compress : List CekValue → Option CekValue
 def bls12381G2Uncompress : List CekValue → Option CekValue
   | [.VCon (.ByteString x)] => (.VCon ∘ .Bls12_381_G2_element) <$> (PLC.bls12_381_G2_uncompress x |> Except.toOption)
   | _ => none
-
-private def msmScalarBound : Int := (2 : Int) ^ (4095 : Nat)
-
--- MSM scalar bound: -2^4095 ≤ s < 2^4095
-private def msmScalarInBounds (n : Int) : Bool :=
-  n ≥ -msmScalarBound && n < msmScalarBound
 
 -- Plutus Core Spec 4.3.6, Note 3: the input length can be different, truncated to the shorter
 def bls12381G1MultiScalarMul : List CekValue → Option CekValue
