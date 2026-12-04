@@ -114,14 +114,14 @@ def evaluateBuiltinFunction (semanticsVariant : BuiltinSemanticsVariant) (b : Bu
   -- BLS curve
   | .Bls12_381_G1_add                => Crypto.bls12381G1Add Vs
   | .Bls12_381_G1_neg                => Crypto.bls12381G1Neg Vs
-  | .Bls12_381_G1_scalarMul          => Crypto.bls12381G1ScalarMul Vs
+  | .Bls12_381_G1_scalarMul          => Crypto.bls12381G1ScalarMul semanticsVariant Vs
   | .Bls12_381_G1_equal              => Crypto.bls12381G1Equal Vs
   | .Bls12_381_G1_hashToGroup        => Crypto.bls12381G1HashToGroup Vs
   | .Bls12_381_G1_compress           => Crypto.bls12381G1Compress Vs
   | .Bls12_381_G1_uncompress         => Crypto.bls12381G1Uncompress Vs
   | .Bls12_381_G2_add                => Crypto.bls12381G2Add Vs
   | .Bls12_381_G2_neg                => Crypto.bls12381G2Neg Vs
-  | .Bls12_381_G2_scalarMul          => Crypto.bls12381G2ScalarMul Vs
+  | .Bls12_381_G2_scalarMul          => Crypto.bls12381G2ScalarMul semanticsVariant Vs
   | .Bls12_381_G2_equal              => Crypto.bls12381G2Equal Vs
   | .Bls12_381_G2_hashToGroup        => Crypto.bls12381G2HashToGroup Vs
   | .Bls12_381_G2_compress           => Crypto.bls12381G2Compress Vs
@@ -142,7 +142,7 @@ def evaluateBuiltinFunction (semanticsVariant : BuiltinSemanticsVariant) (b : Bu
   | .XorByteString                   => xorByteString Vs
   | .ComplementByteString            => complementByteString Vs
   | .ReadBit                         => readBit Vs
-  | .WriteBits                       => writeBits Vs
+  | .WriteBits                       => writeBits semanticsVariant Vs
   | .ReplicateByte                   => replicateByte Vs
   | .ShiftByteString                 => shiftByteString Vs
   | .RotateByteString                => rotateByteString Vs

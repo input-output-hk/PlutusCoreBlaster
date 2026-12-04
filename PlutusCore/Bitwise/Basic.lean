@@ -153,11 +153,16 @@ def bitSequenceToByteString : List Bool → List Char → Option (List Char)
 def shiftByteString (s : String) (k : Integer) : String :=
   let bs  := bitSequenceFromByteString s.data []
   let l   := List.length bs
-  let bs' := match k with
-             | .ofNat n   => if n < l then List.drop n (bs ++ List.replicate n false)
-                                      else List.replicate l false
-             | .negSucc n => if n + 1 < l then List.take l (List.replicate (n + 1) false ++ bs)
-                                          else List.replicate l false
+  let bs' :=
+    match k with
+    | .ofNat n =>
+        if n < l
+          then List.drop n (bs ++ List.replicate n false)
+          else List.replicate l false
+    | .negSucc n =>
+        if n + 1 < l
+          then List.take l (List.replicate (n + 1) false ++ bs)
+          else List.replicate l false
   match bitSequenceToByteString bs' [] with
   | .some x => ⟨x⟩
   | _       => unreachable!
@@ -168,9 +173,10 @@ def shiftByteString (s : String) (k : Integer) : String :=
 def rotateByteString (s : String) (k : Integer) : String :=
   let bs  := bitSequenceFromByteString s.data []
   let l   := List.length bs
-  let bs' := match k with
-             | .ofNat n   => List.take l (List.drop (n % l)             (bs ++ bs))
-             | .negSucc n => List.take l (List.drop (l - ((n + 1) % l)) (bs ++ bs))
+  let bs' :=
+    match k with
+    | .ofNat n   => List.take l (List.drop (n % l)             (bs ++ bs))
+    | .negSucc n => List.take l (List.drop (l - ((n + 1) % l)) (bs ++ bs))
   match bitSequenceToByteString bs' [] with
   | .some x => ⟨x⟩
   | _       => unreachable!
