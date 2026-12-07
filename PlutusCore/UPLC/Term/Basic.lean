@@ -105,6 +105,15 @@ def Const.type : Const → BuiltinType
   | .Bls12_381_G2_element _ => .AtomicType .TypeBls12_381_G2_element
   | .Bls12_381_MlResult _   => .AtomicType .TypeBls12_381_MlResult
 
+/-- The number of nodes in a type, one per tag in its Flat encoding: `(list integer)`
+    has 3 and `(pair integer bool)` has 5 (`defaultUniSize` in 1.64's
+    `Default/Universe.hs`). The number is always odd. -/
+def BuiltinType.size : BuiltinType → Nat
+  | .AtomicType _                 => 1
+  | .TypeOperator (.TypeList t)   => t.size + 2
+  | .TypeOperator (.TypeArray t)  => t.size + 2
+  | .TypeOperator (.TypePair a b) => a.size + b.size + 3
+
 
 inductive BuiltinFun
 -- Batch 1
