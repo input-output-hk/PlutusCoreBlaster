@@ -5,14 +5,15 @@ namespace PlutusCore.Default
 
 namespace Internal
 
-open PlutusCore.UPLC.Term (BuiltinFun)
+open PlutusCore.UPLC.Term (BuiltinFun Version)
 
 /-! # Versions
 
-Which ledger languages and builtins a script may use at each major protocol version,
-and how large its constants' types and its `constr`s may be. This follows 1.64's
-`PlutusLedgerApi/Common/Versions.hs` and `ProtocolVersions.hs`. Once a ledger language
-or a builtin is available, it stays available at every later protocol version. -/
+Which ledger languages, builtins and Plutus Core versions a script may use at each
+major protocol version, and how large its constants' types and its `constr`s may be.
+This follows 1.64's `PlutusLedgerApi/Common/Versions.hs` and `ProtocolVersions.hs`.
+Once a ledger language, a builtin or a Plutus Core version is available, it stays
+available at every later protocol version. -/
 
 /-- A major protocol version, as a number. The checks the ledger makes when it
     decodes a script need the number; `ProtocolVersion` only tells apart the three
@@ -138,7 +139,23 @@ structure MaxBounds where
 def maxBoundsByPV (pv : MajorProtocolVersion) : MaxBounds :=
   if vanRossemPV ≤ pv
     then { constantTypeSize := some 32, constrFields := some 1024 }
-    else { constantTypeSize := none, constrFields := none }
+    else { constantTypeSize := none   , constrFields := none      }
+
+/-- The protocol version from which a script of ledger language `lang` may be written
+    in Plutus Core version `v` (`plcVersionsIntroducedIn`): 1.0.0 from the ledger
+    language's introduction, and 1.1.0 from Chang for PlutusV3 and from van Rossem for
+    PlutusV1 and PlutusV2. `none` for every other version. -/
+def plcVersionIntroducedIn : PlutusVersion → Version → Option MajorProtocolVersion
+  | lang     , .Version 1 0 0 => some lang.introducedIn
+  | .plutusV3, .Version 1 1 0 => some changPV
+  | _        , .Version 1 1 0 => some vanRossemPV
+  | _        , _              => none
+
+/-- Whether a script of ledger language `lang` may be written in Plutus Core version
+    `v` at protocol version `pv` (`plcVersionsAvailableIn`). The ledger checks this
+    when it evaluates the script, not when it decodes it. -/
+def plcVersionAvailableIn (lang : PlutusVersion) (pv : MajorProtocolVersion) (v : Version) : Bool :=
+  (plcVersionIntroducedIn lang v).any (· ≤ pv)
 
 end Internal
 
@@ -157,6 +174,8 @@ export Internal
     BuiltinBatch.introducedIn
     MaxBounds
     maxBoundsByPV
+    plcVersionIntroducedIn
+    plcVersionAvailableIn
   )
 
 end PlutusCore.Default
