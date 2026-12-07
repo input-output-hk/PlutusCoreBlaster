@@ -51,6 +51,8 @@ private def ints (ns : List Int) : CekValue :=
   .VCon (.ConstList (.AtomicType .TypeInteger) (ns.map .Integer))
 private def bools (bs : List Bool) : CekValue :=
   .VCon (.ConstList (.AtomicType .TypeBool) (bs.map .Bool))
+private def g1 : CekValue := .VCon (.Bls12_381_G1_element default)
+private def g2 : CekValue := .VCon (.Bls12_381_G2_element default)
 /-- `(lam x x)`: a value, but not a constant. -/
 private def lam : CekValue := .VLam (.Var 0) []
 
@@ -137,7 +139,26 @@ private def cases : List Case :=
   , ⟨"shiftByteString #00 2^63", .defaultFunSemanticsVariantE, .ShiftByteString,
       [bs "\x00", int (2^63)], false⟩
   , ⟨"shiftByteString #00 2^63 (C)", .defaultFunSemanticsVariantC, .ShiftByteString,
-      [bs "\x00", int (2^63)], true⟩ ]
+      [bs "\x00", int (2^63)], true⟩
+  , ⟨"shiftByteString #00 (-2^63 - 1) (D)", .defaultFunSemanticsVariantD, .ShiftByteString,
+      [bs "\x00", int (-2^63 - 1)], false⟩
+  , ⟨"rotateByteString #00 2^63", .defaultFunSemanticsVariantE, .RotateByteString,
+      [bs "\x00", int (2^63)], false⟩
+  , ⟨"rotateByteString #00 2^63 (C)", .defaultFunSemanticsVariantC, .RotateByteString,
+      [bs "\x00", int (2^63)], true⟩
+    -- Under D and E, `scalarMul` and `writeBits` read their arguments and then
+    -- reject an out-of-bounds scalar or an input over 4,096 bytes, so the failure
+    -- is charged.
+  , ⟨"bls12_381_G1_scalarMul 2^4095 _", .defaultFunSemanticsVariantE, .Bls12_381_G1_scalarMul,
+      [int (2^4095), g1], true⟩
+  , ⟨"bls12_381_G1_scalarMul 2^4095 _ (D)", .defaultFunSemanticsVariantD, .Bls12_381_G1_scalarMul,
+      [int (2^4095), g1], true⟩
+  , ⟨"bls12_381_G2_scalarMul (-2^4095 - 1) _", .defaultFunSemanticsVariantE, .Bls12_381_G2_scalarMul,
+      [int (-2^4095 - 1), g2], true⟩
+  , ⟨"writeBits (4,097 bytes) [0] True", .defaultFunSemanticsVariantE, .WriteBits,
+      [bs (String.mk (List.replicate 4097 '\x00')), ints [0], bool true], true⟩
+  , ⟨"writeBits (4,097 bytes) [0] True (D)", .defaultFunSemanticsVariantD, .WriteBits,
+      [bs (String.mk (List.replicate 4097 '\x00')), ints [0], bool true], true⟩ ]
 
 /-- The cases whose cost, or whose failure without a cost, differs from 1.64. -/
 private def mismatches : List String :=

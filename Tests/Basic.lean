@@ -37,6 +37,7 @@ import Tests.Issues.Issue33
 import Tests.Issues.Issue37
 import Tests.Issues.Issue86
 import Tests.Issues.Issue87
+import Tests.Issues.Issue89
 import Tests.Issues.Issue92
 
 -- The conformance test suite (Tests.Conformance) is intentionally NOT imported
