@@ -49,7 +49,7 @@ def evaluateBuiltinFunction (semanticsVariant : BuiltinSemanticsVariant) (b : Bu
   | .ConsByteString                  => consByteString semanticsVariant Vs
   | .SliceByteString                 => sliceByteString Vs
   | .LengthOfByteString              => lengthOfByteString Vs
-  | .IndexByteString                 => indexByteString Vs
+  | .IndexByteString                 => indexByteString semanticsVariant Vs
   | .EqualsByteString                => equalsByteString Vs
   | .LessThanByteString              => lessThanByteString Vs
   | .LessThanEqualsByteString        => lessThanEqualsByteString Vs

@@ -62,12 +62,14 @@ def lengthOfByteString (Vs : List CekValue) : Option CekValue :=
       some (CekValue.VCon (Const.Integer (PLC.lengthOfByteString bs)))
   | _ => none
 
--- Define indexByteString
-def indexByteString (Vs : List CekValue) : Option CekValue :=
-  match Vs with
-  | [CekValue.VCon (Const.Integer j), CekValue.VCon (Const.ByteString bs)] =>
-      tryCatchSome (PLC.indexByteString bs j) (CekValue.VCon ∘ Const.Integer)
-  | _ => none
+/-- Variants D and E limit the byte-string argument to 65,536 bytes. -/
+def indexByteString (semanticsVariant : PLC.BuiltinSemanticsVariant) (Vs : List CekValue) : Option CekValue := do
+  let [CekValue.VCon (Const.Integer j), CekValue.VCon (Const.ByteString bs)] := Vs | none
+  let oversized := match semanticsVariant with
+    | .defaultFunSemanticsVariantD | .defaultFunSemanticsVariantE => decide (bs.length > 65536)
+    | _ => false
+  if oversized then none
+  else tryCatchSome (PLC.indexByteString bs j) (CekValue.VCon ∘ Const.Integer)
 
 -- Define equalsByteString
 def equalsByteString (Vs : List CekValue) : Option CekValue :=

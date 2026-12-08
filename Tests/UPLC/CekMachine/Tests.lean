@@ -123,4 +123,52 @@ def testProgramOf (t : PlutusCore.UPLC.Term.Term) : PlutusCore.UPLC.Term.Program
     (testProgramOf (.Force (.Apply (.Builtin .AddInteger) (.Const (.Integer 1))))) [] 100).2
   == testBudget 64100 500
 
+private def indexByteStringProgram (byteCount : Nat) : PlutusCore.UPLC.Term.Program :=
+  let bytes : PlutusCore.ByteString.ByteString := ⟨String.mk (List.replicate byteCount 'ÿ')⟩
+  testProgramOf (.Apply (.Apply (.Builtin .IndexByteString) (.Const (.ByteString bytes))) (.Const (.Integer 0)))
+
+-- Plutus bytes above 0x7f still count as one byte toward the D/E limit.
+#guard
+  let atLimit := indexByteStringProgram 65536
+  let overLimit := indexByteStringProgram 65537
+  let variants : List BuiltinSemanticsVariant := [.defaultFunSemanticsVariantD, .defaultFunSemanticsVariantE]
+  variants.all fun variant =>
+    match cekExecuteProgramWithSemanticVariant variant atLimit [] 100,
+        cekExecuteProgramWithSemanticVariant variant overLimit [] 100,
+        (cekExecuteProgramWithCost variant atLimit [] 100).1,
+        (cekExecuteProgramWithCost variant overLimit [] 100).1 with
+    | .Halt (.VCon (.Integer 255)), .Error, .Halt (.VCon (.Integer 255)), .Error => true
+    | _, _, _, _ => false
+
+#guard
+  match cekExecuteProgramWithSemanticVariant .defaultFunSemanticsVariantC
+      (indexByteStringProgram 65537) [] 100 with
+  | .Halt (.VCon (.Integer 255)) => true
+  | _ => false
+
+-- Evaluation preserves the element type even when it removes the last item.
+#guard
+  let integerTy : PlutusCore.UPLC.Term.BuiltinType := .AtomicType .TypeInteger
+  let singleton : PlutusCore.UPLC.Term.Term := .Const (.ConstList integerTy [.Integer 1])
+  let tail : PlutusCore.UPLC.Term.Term := .Apply (.Force (.Builtin .TailList)) singleton
+  let drop : PlutusCore.UPLC.Term.Term := .Apply (.Apply (.Force (.Builtin .DropList)) (.Const (.Integer 1))) singleton
+  let fromCase : PlutusCore.UPLC.Term.Term := .Case singleton [.Lam (.Lam (.Var 0))]
+  [tail, drop, fromCase].all fun body =>
+    match cekExecuteProgramWithSemanticVariant .defaultFunSemanticsVariantE
+        (.Program (.Version 1 1 0) body) [] 100 with
+    | .Halt (.VCon value) => value == .ConstList integerTy []
+    | _ => false
+
+-- Consing onto an empty list still checks the full element type.
+#guard
+  let integerTy : PlutusCore.UPLC.Term.BuiltinType := .AtomicType .TypeInteger
+  let listTy : PlutusCore.UPLC.Term.BuiltinType := .TypeOperator (.TypeList integerTy)
+  let empty := CekValue.VCon (.ConstList listTy [])
+  let correct := CekValue.VCon (.ConstList integerTy [])
+  let incorrect := CekValue.VCon (.ConstList (.AtomicType .TypeBool) [])
+  (match PlutusCore.UPLC.BuiltinFunctions.List.mkCons [empty, correct] with
+    | some (.VCon value) => value == .ConstList listTy [.ConstList integerTy []]
+    | _ => false) &&
+  (PlutusCore.UPLC.BuiltinFunctions.List.mkCons [empty, incorrect]).isNone
+
 end PlutusCore.UPLC.CekMachine
