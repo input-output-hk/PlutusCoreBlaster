@@ -804,7 +804,7 @@ private partial def dependencies (env : Environment) (todo : List Name)
       dependencies env (next ++ rest) (seen.insert n) stop
 
 private unsafe def checkSource (ns : Name) (validators : List BlueprintValidator)
-    (functions : List String) (src : String) (contextBound capture : Bool) : CommandElabM (Blaster.Smt.Result × Json) := do
+    (functions : List String) (src : String) (contextBound capture : Bool) : CommandElabM (Blaster.Smt.Result × Json × Array Json) := do
   let env ← getEnv
   let stx ← match Parser.runParserCategory env `term src with
     | .ok stx => pure stx
@@ -840,9 +840,9 @@ private unsafe def checkSource (ns : Name) (validators : List BlueprintValidator
         throwError m!"formal proposition depends on an admitted declaration: {n}"
     let solver := {(default : Blaster.Optimize.TranslateEnv) with
       optEnv.options.solverOptions := ({ timeout := some 60 } : Blaster.Options.BlasterOptions)}
-    let ((result, _), _) ←
+    let ((result, _), solverEnv) ←
       withTheReader Core.Context (fun c => { c with maxHeartbeats := 0, maxRecDepth := 100000 }) do
-        Blaster.Smt.Translate.main expr |>.run solver
+        Blaster.Smt.Translate.main expr (completeCex := capture) |>.run solver
     let details ← match result with
       | .Falsified model =>
         if capture then do
@@ -855,7 +855,7 @@ private unsafe def checkSource (ns : Name) (validators : List BlueprintValidator
           pure (Json.mkObj [("model", json), ("replay", replay)])
         else pure Json.null
       | _ => pure Json.null
-    return (result, details)
+    return (result, details, solverEnv.solverAttempts)
 
 syntax (name := verify_blueprint) "#verify_blueprint" ident str (str)? ("cex_report" str)? : command
 
@@ -1017,11 +1017,11 @@ unsafe def verifyBlueprintImpl : CommandElab := fun stx => do
         finally
           setEnv savedEnv
         checked := checked + 1
-        let (result, counterexample) := result
+        let (result, counterexample, solverAttempts) := result
         results := results.push (Json.mkObj [("property", toJson p.id),
           ("outcome", toJson (match result with | .Valid => "verified" | .Falsified _ => "falsified" | .Undetermined => "inconclusive")),
           ("formalSource", toJson src), ("checkingContext", toJson p.checkingContext),
-          ("counterexample", counterexample)])
+          ("counterexample", counterexample), ("solverAttempts", toJson solverAttempts)])
         match result with
         | .Valid => logInfo m!"Property '{p.id}': verified (Blaster SMT; no reconstructed Lean proof)"
         | .Falsified _ =>

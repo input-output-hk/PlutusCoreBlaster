@@ -4,20 +4,34 @@ import PlutusCore.UPLC.BlueprintEncoding.CounterexampleObserve
 namespace PlutusCore.UPLC.BlueprintEncoding.Counterexample
 open Lean Meta
 
-/-- Try zero for an integer omitted from the model. Only evaluation of the
-    original proposition can confirm it. Keep the completion out of the SMT model. -/
+private unsafe def checkedInput (name : Name) (type : Expr) (binding : Blaster.Counterexample.Binding) :
+    MetaM (Expr × Json) := do
+  let some value := binding.value | throwError "model value could not be reconstructed: {name}"
+  unless ← isDefEq (← inferType value) type do throwError "model type differs from original binder: {name}"
+  return (value, ← binding.toJson)
+
+/-- Completions are candidates for omitted binders. A completion remains outside
+    the solver model and must reproduce the falsification on the original UPLC. -/
 private unsafe def replayInput (name : Name) (type : Expr) (model : Blaster.Counterexample.Model) :
     MetaM (Expr × Json) := do
   match (model.bindings.filter (·.name == name)).toList with
-  | [binding] =>
-    let some value := binding.value | throwError "model value could not be reconstructed: {name}"
-    unless ← isDefEq (← inferType value) type do throwError "model type differs from original binder: {name}"
-    return (value, ← binding.toJson)
+  | [binding] => checkedInput name type binding
   | [] =>
-    unless ← isDefEq type (mkConst ``Int) do throwError "missing model assignment: {name}"
-    let value := toExpr (0 : Int)
-    let binding : Blaster.Counterexample.Binding := { id := name, name, type, raw := "0", value := some value }
-    return (value, (← binding.toJson).setObjVal! "origin" (toJson "replay-completion"))
+    match (model.replayCompletions.filter (·.name == name)).toList with
+    | [candidate] => checkedInput name type { candidate with origin := some "replay-completion" }
+    | [] =>
+      -- This also serves older and external solver paths that omit integers.
+      unless ← isDefEq type (mkConst ``Int) do throwError "missing model assignment: {name}"
+      let value := toExpr (0 : Int)
+      checkedInput name type {
+        id := name
+        name
+        type
+        raw := "0"
+        value := some value
+        origin := some "replay-completion"
+      }
+    | _ => throwError "original binder has no unique replay completion: {name}"
   | _ => throwError "original binder has no unique model assignment: {name}"
 
 /-- Confirm a model on the original, closed proposition. -/

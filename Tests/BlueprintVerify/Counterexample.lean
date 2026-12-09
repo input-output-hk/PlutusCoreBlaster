@@ -33,6 +33,18 @@ run_cmd liftTermElabM do
   let missingBool ← replay (← parseProp "∀ (x : Bool), x = true") {}
   unless (missingBool.getObjValAs? String "status").toOption == some "unavailable" do
     throwError "unexpected completion for a missing Bool: {missingBool}"
+  let candidate : Binding := {
+    id := `x
+    name := `x
+    type := mkConst ``Bool
+    raw := "false"
+    value := some (toExpr false)
+  }
+  let boolean ← replay (← parseProp "∀ (x : Bool), x = true") { replayCompletions := #[candidate] }
+  let inputs ← ofExcept (boolean.getObjValAs? (Array Json) "inputs")
+  unless (boolean.getObjValAs? String "status").toOption == some "confirmed" &&
+      inputs.size == 1 && (inputs[0]!.getObjValAs? String "origin").toOption == some "replay-completion" do
+    throwError "typed replay completion was lost: {boolean}"
   let shadowed ← parseProp "∀ (x : Int), ∀ (x : Int), x < 0"
   let result ← replay shadowed { bindings := #[one] }
   unless (result.getObjValAs? String "status").toOption == some "unavailable" do
