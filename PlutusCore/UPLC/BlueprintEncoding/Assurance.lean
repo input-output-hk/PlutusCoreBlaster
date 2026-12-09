@@ -836,7 +836,8 @@ private unsafe def checkSource (ns : Name) (validators : List BlueprintValidator
       throwError "assurance checking does not accept local axioms"
     for n in expr.getUsedConstants do
       let axioms ← Lean.collectAxioms n
-      if axioms.contains ``sorryAx || axioms.contains `Blaster.Tactic.blasterProven then
+      if axioms.contains ``sorryAx ||
+          axioms.any (fun axiomName => privateToUserName axiomName == `Blaster.Tactic.blasterProven) then
         throwError m!"formal proposition depends on an admitted declaration: {n}"
     let solver := {(default : Blaster.Optimize.TranslateEnv) with
       optEnv.options.solverOptions := ({ timeout := some 60 } : Blaster.Options.BlasterOptions)}
