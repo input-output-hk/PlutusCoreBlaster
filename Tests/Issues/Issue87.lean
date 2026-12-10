@@ -217,7 +217,7 @@ private def builtinMismatches : List (PlutusVersion × MajorProtocolVersion × B
   some (.builtinNotAvailable .ExpModInteger .plutusV1 10)
 
 -- From van Rossem, every ledger language has every builtin.
-example (b : BuiltinFun) (lang : PlutusVersion) : b.introducedIn lang ≤ vanRossemPV := by
+example (b : BuiltinFun) (lang : PlutusVersion) : functionIntroducedIn b lang ≤ vanRossemPV := by
   cases b <;> cases lang <;> decide
 
 /-! ## Check 3: constant types

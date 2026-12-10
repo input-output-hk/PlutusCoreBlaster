@@ -11,7 +11,7 @@ namespace PlutusCore.UPLC.ScriptEncoding
 
 open FlatEncoding (decodeProgramFromByteString)
 open PlutusCore.Cbor (decodeDefiniteBytestring decodeLargeBytestring)
-open PlutusCore.Default (MajorProtocolVersion PlutusVersion maxBoundsByPV)
+open PlutusCore.Default (MajorProtocolVersion PlutusVersion functionIntroducedIn maxBoundsByPV)
 open PlutusCore.UPLC.TextEncoding (programFromString)
 open PlutusScript
 open Term
@@ -167,7 +167,7 @@ mutual
   def termDecodeError (lang : PlutusVersion) (pv : MajorProtocolVersion) : Term.Term → Option ScriptDecodeError
     | .Var _ | .Error => none
     | .Builtin b =>
-        if b.introducedIn lang ≤ pv then none else some (.builtinNotAvailable b lang pv)
+        if functionIntroducedIn b lang ≤ pv then none else some (.builtinNotAvailable b lang pv)
     | .Const c =>
         if (maxBoundsByPV pv).constantTypeSize.any (· < c.type.size)
           then some (.constantTypeTooLarge c.type pv)
