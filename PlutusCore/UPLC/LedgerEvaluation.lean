@@ -54,6 +54,18 @@ inductive EvaluationError
   | invalidReturnValue
 deriving BEq, Repr
 
+instance : ToString EvaluationError where
+  toString
+    | .plutusCoreVersionNotAvailable v lang pv =>
+        let since := match plcVersionIntroducedIn lang v with
+          | some intro => s!"only from {intro}"
+          | none       => "at no protocol version"
+        s!"Plutus Core {v} is not available to {lang.name} at protocol version {pv}, {since}"
+    | .freeVariable _     => "the script has a free variable"
+    | .cekError           => "evaluation failed"
+    | .budgetExhausted    => "evaluation ran out of budget"
+    | .invalidReturnValue => "the script returned something other than unit"
+
 /-- The first variable of `t`, in the order 1.64's `checkScope` visits them, that refers
     to neither a binder in `t` nor one of the `depth` binders around it, if there is
     one: its de Bruijn index as Flat writes it, counting from 1 modulo 2 ^ 64, so that

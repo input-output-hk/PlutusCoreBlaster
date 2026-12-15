@@ -77,6 +77,15 @@ sources, and informal properties as not checked. The generated-example runner
 requires all expected properties to verify; the general command permits clearly
 reported non-executable claims alongside executable ones.
 
+Like `#import_blueprints`, it rejects a validator, or an applied validator, that the
+ledger would reject whatever its arguments. These are the decoding checks, the Plutus
+Core version and free variables, as `ScriptEncoding.checkProgram` describes. The
+protocol version of these checks is the one given as `(protocolVersion := n)` after the
+paths. Otherwise it is the checking context's `execution.protocolVersion`. Otherwise it
+is the latest one at which the ledger uses the semantics variant: 8 for A, 10 for B
+and C, and mainnet's (11) for D, E or no variant. Functions are not ledger scripts and get none of
+these checks. `set_option plutusCore.ledgerChecks false in` turns them off.
+
 UAL 0.5 requires stable ids, explicit argument schemas, supported encodings, and
 `budget: {"steps": n, "semantics": "A" | "B" | "C" | "D" | "E"}`.
 Legacy step-only budgets default to the van Rossem semantics (protocol version 11

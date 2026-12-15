@@ -46,7 +46,7 @@ run_cmd do
 -- Named schema types do not capture the native wrapper's Bool/String binders,
 -- the imported CEK names, or the result predicate's True/False constructors.
 def Bp.script : PlutusCore.UPLC.PlutusScript.PlutusScript :=
-  ⟨.PlutusV3, .Program (.Version 1 0 0) (.Lam (.Var 0))⟩
+  ⟨.plutusV3, .Program (.Version 1 0 0) (.Lam (.Var 0))⟩
 run_cmd do
   emitAppliedWrapper `Tests.BlueprintCodegen.Hygiene.Bp "echoBool" "script" #[⟨.asNative "#boolean", .bool⟩] 100 "E"
   emitAppliedWrapper `Tests.BlueprintCodegen.Hygiene.Bp "echoString" "script" #[⟨.asNative "#string", .string⟩] 100 "E"

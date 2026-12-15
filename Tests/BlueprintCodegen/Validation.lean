@@ -66,7 +66,11 @@ run_cmd do
     finally IO.FS.removeFile path
 
 -- A wrapper runs at the protocol version its declared variant implies, so a
--- pre-van-Rossem variant (A–C) cannot `case` on constants.
+-- pre-van-Rossem variant (A–C) cannot `case` on constants. The script is written in
+-- Plutus Core 1.1.0, which the ledger accepts in PlutusV1 and PlutusV2 only from
+-- protocol version 11, so the ledger's checks are off here: they are tested in
+-- `Tests/Issues/Issue108.lean`.
+set_option plutusCore.ledgerChecks false in
 run_cmd do
   let original ← ofExcept (Json.parse (include_str "fixtures/applied.json"))
   let validators ← ofExcept (original.getObjValAs? (Array Json) "validators")

@@ -12,7 +12,11 @@ namespace PlutusCore.UPLC.BlueprintEncoding
 
 open Lean Elab Command Term Meta
 open PlutusCore.UPLC.PlutusScript
-open PlutusCore.UPLC.ScriptEncoding.Internal (singleCborEncodedScriptFromHex?)
+open PlutusCore.Default
+  (MajorProtocolVersion PlutusVersion mainnetPV plominPV valentinePV MajorProtocolVersion.toProtocolVersion)
+open PlutusCore.UPLC.ScriptEncoding.Internal
+  (checkedScriptFromSingleCborHex ledgerCheckMessage ledgerChecksEnabled protocolVersionArg?
+    singleCborEncodedScriptFromHex?)
 open PlutusCore.IsData (IsData)
 
 /-! ## CIP-57 Plutus Blueprint import
@@ -275,6 +279,12 @@ def protocolVersionForSemantics : String → String
   | "B" | "C" => "postConwayPreVanRossem"
   | _         => "postVanRossem"
 
+/-- The letter of a builtin semantics variant. -/
+def semanticsVariantName : _root_.PlutusCore.Default.Internal.BuiltinSemanticsVariant → String
+  | .defaultFunSemanticsVariantA => "A" | .defaultFunSemanticsVariantB => "B"
+  | .defaultFunSemanticsVariantC => "C" | .defaultFunSemanticsVariantD => "D"
+  | .defaultFunSemanticsVariantE => "E"
+
 /-- Legacy step-only budgets use the current (post-Van-Rossem) default for their language. -/
 def defaultSemantics (version : String) : Except String String := do
   let language ← match version with
@@ -282,10 +292,32 @@ def defaultSemantics (version : String) : Except String String := do
     | "v2" => pure _root_.PlutusCore.Default.Internal.PlutusVersion.plutusV2
     | "v3" => pure _root_.PlutusCore.Default.Internal.PlutusVersion.plutusV3
     | _ => throw s!"unsupported Plutus language '{version}'"
-  return match _root_.PlutusCore.Default.Internal.PlutusVersion.toSemanticsVariant language .postVanRossem with
-    | .defaultFunSemanticsVariantA => "A" | .defaultFunSemanticsVariantB => "B"
-    | .defaultFunSemanticsVariantC => "C" | .defaultFunSemanticsVariantD => "D"
-    | .defaultFunSemanticsVariantE => "E"
+  return semanticsVariantName
+    (_root_.PlutusCore.Default.Internal.PlutusVersion.toSemanticsVariant language .postVanRossem)
+
+/-- The major protocol version at which an import makes the ledger's checks on a script
+    of ledger language `lang` that runs under builtin semantics variant `sem?`:
+
+    - `pv?`, if given. The ledger must use `sem?` for `lang` at `pv?`;
+    - otherwise, the latest protocol version at which the ledger uses `sem?` for `lang`:
+      8 for A, and 10 for B and C;
+    - otherwise, for D, E or no variant, mainnet's (`mainnetPV`).
+
+    A variant narrows the protocol version but does not fix it: B and C are used at
+    protocol versions 9 and 10, which have different builtins. -/
+def checkingProtocolVersion (lang : PlutusVersion) (sem? : Option String)
+    (pv? : Option MajorProtocolVersion) : Except String MajorProtocolVersion :=
+  match sem?, pv? with
+  | some sem, some pv =>
+    let used := semanticsVariantName (lang.toSemanticsVariant pv.toProtocolVersion)
+    if sem == used then .ok pv
+    else .error s!"semantics variant '{sem}' is not the one the ledger uses for {lang.name} \
+      at protocol version {pv}, which is '{used}'"
+  | _, some pv             => .ok pv
+  | some "A", none         => .ok valentinePV
+  | some "B", none         => .ok plominPV
+  | some "C", none         => .ok plominPV
+  | _, none                => .ok mainnetPV
 
 /-- Decode JSON Pointer token escapes: `~1` → `/`, then `~0` → `~`. -/
 private def decodeJsonPointer (s : String) : String :=
@@ -805,12 +837,16 @@ def parseBlueprint (s : String) : Except String Blueprint := do
     unless ids.length == ids.eraseDups.length do throw "duplicate validator id"
   return { extended, preamble, validators, namedTypes, droppedTypes }
 
-def plutusVersionToLangExpr (v : String) : Except String Expr :=
+/-- The ledger language a blueprint's `plutusVersion` names. -/
+def parsePlutusVersion (v : String) : Except String PlutusVersion :=
   match v with
-  | "v1" => .ok (mkConst ``PlutusLanguage.PlutusV1)
-  | "v2" => .ok (mkConst ``PlutusLanguage.PlutusV2)
-  | "v3" => .ok (mkConst ``PlutusLanguage.PlutusV3)
+  | "v1" => .ok .plutusV1
+  | "v2" => .ok .plutusV2
+  | "v3" => .ok .plutusV3
   | _    => .error s!"Unknown plutusVersion '{v}'"
+
+def plutusVersionToLangExpr (v : String) : Except String Expr :=
+  toExpr <$> parsePlutusVersion v
 
 private def mkAbbrevDecl (name : Name) (type value : Expr) : Declaration :=
   .defnDecl {
@@ -1309,8 +1345,14 @@ open Internal
 
 Syntax:
 ```
-#import_blueprints <Namespace> <"path/to/plutus.json">
+#import_blueprints <Namespace> <"path/to/plutus.json"> [(protocolVersion := <n>)]
 ```
+
+Every validator's `compiledCode` must be a script that the ledger accepts in the
+blueprint's `plutusVersion`, whatever its arguments: see `elabBlueprintImport`.
+`(protocolVersion := n)` sets the major protocol version of these checks; without it,
+they are made at mainnet's, or at the latest one of the validator's semantics variant.
+`set_option plutusCore.ledgerChecks false in` turns them off.
 
 Emits (per validator with `compiledCode`):
 - `Namespace.sanitized_title : PlutusScript`
@@ -1320,14 +1362,22 @@ Emits (per validator with `compiledCode`):
   is a simple struct or enum expressible in built-in Plutus types.
 - `Namespace : BlueprintInfo`  (top-level inspectable summary)
 -/
-syntax (name := import_blueprints) "#import_blueprints" ident str : command
+syntax (name := import_blueprints) "#import_blueprints" ident str
+  (PlutusCore.UPLC.ScriptEncoding.Internal.protocolVersionArg)? : command
 
 /-- Core of `#import_blueprints`: parse the blueprint file at `filepath` and
     emit every declaration into namespace `ns`. Returns the parsed blueprint so
-    other commands (e.g. `#verify_blueprint`) can inspect it. -/
+    other commands (e.g. `#verify_blueprint`) can inspect it.
+
+    With `plutusCore.ledgerChecks` on, every validator's `compiledCode` must be a
+    script that the ledger accepts in the blueprint's language whatever its
+    arguments (`checkedScriptFromSingleCborHex`), at the protocol version that
+    `checkingProtocolVersion` picks from `protocolVersion?` and the validator's
+    semantics variant. -/
 def elabBlueprintImport (ns : Name) (filepath : String)
     (selections : List (String × String × BudgetInfo) := [])
-    (applications : List (String × String) := []) : CommandElabM Internal.Blueprint := do
+    (applications : List (String × String) := [])
+    (protocolVersion? : Option MajorProtocolVersion := none) : CommandElabM Internal.Blueprint := do
   let content  ← liftM (IO.FS.readFile (System.FilePath.mk filepath))
   let blueprint ← match parseBlueprint content with
     | .ok b    => pure b
@@ -1369,9 +1419,11 @@ def elabBlueprintImport (ns : Name) (filepath : String)
         unless expected == actual do
           throwError s!"Validator '{v.title}': compiledCode hash mismatch (declared {expected}, computed {actual})"
 
-  let langExpr ← match plutusVersionToLangExpr blueprint.preamble.plutusVersion with
-    | .ok e    => pure e
+  let lang ← match parsePlutusVersion blueprint.preamble.plutusVersion with
+    | .ok l    => pure l
     | .error e => throwError e
+  let langExpr := toExpr lang
+  let checks ← ledgerChecksEnabled
 
   -- The parser has already planned declarations and resolved all references
   -- against that same plan, including the raw-Data fallback for cycles.
@@ -1395,67 +1447,64 @@ no Lean type emitted (references to it stay raw Data)."
     | .none =>
       logInfo s!"Blueprint: '{validator.title}' has no compiledCode, skipping"
     | .some code =>
-      match singleCborEncodedScriptFromHex? (String.trim code) with
-      | .error msg =>
-        throwError s!"Blueprint: failed to decode '{validator.title}': {msg}"
-      | .ok prog =>
-        let sanitized  := sanitizeName validator.title
+      let prog ← decodeValidator lang checks protocolVersion? validator (String.trim code)
+      let sanitized  := sanitizeName validator.title
 
-        -- Decide up front whether an applied-validator wrapper will take the
-        -- plain `<sanitized>` name; only then is the script renamed. Skipping
-        -- the wrapper must not orphan the plain name.
-        let wrapper : Option (Array ArgumentInfo × Nat × String) ←
-          match validator.arguments with
-          | none      => pure none
-          | some args =>
-            match wrapperBlocker args validator.budget with
-            | some why =>
-              logWarning s!"Blueprint: validator '{validator.title}' declares 'arguments', \
+      -- Decide up front whether an applied-validator wrapper will take the
+      -- plain `<sanitized>` name; only then is the script renamed. Skipping
+      -- the wrapper must not orphan the plain name.
+      let wrapper : Option (Array ArgumentInfo × Nat × String) ←
+        match validator.arguments with
+        | none      => pure none
+        | some args =>
+          match wrapperBlocker args validator.budget with
+          | some why =>
+            logWarning s!"Blueprint: validator '{validator.title}' declares 'arguments', \
 but no applied-validator wrapper was emitted: {why}. '{sanitized}' stays bound to the \
 unapplied PlutusScript."
-              pure none
-            | none =>
-              match validator.budget with
-              | some (.steps n) => pure (some (args, n, ← ofExcept (defaultSemantics blueprint.preamble.plutusVersion)))
-              | some (.semanticSteps n sem) => pure (some (args, n, sem))
-              | _               => pure none   -- unreachable: ruled out by wrapperBlocker
-        let scriptShort := if wrapper.isSome then sanitized ++ "_script" else sanitized
-        let scriptName  := Name.mkStr ns scriptShort
+            pure none
+          | none =>
+            match validator.budget with
+            | some (.steps n) => pure (some (args, n, ← ofExcept (defaultSemantics blueprint.preamble.plutusVersion)))
+            | some (.semanticSteps n sem) => pure (some (args, n, sem))
+            | _               => pure none   -- unreachable: ruled out by wrapperBlocker
+      let scriptShort := if wrapper.isSome then sanitized ++ "_script" else sanitized
+      let scriptName  := Name.mkStr ns scriptShort
 
-        let scriptDecl ← liftTermElabM do
-          pure <| mkAbbrevDecl scriptName
-            (mkConst ``PlutusScript)
-            (mkApp2 (mkConst ``PlutusScript.mk) langExpr (toExpr prog))
-        liftCoreM <| addAndCompile scriptDecl
+      let scriptDecl ← liftTermElabM do
+        pure <| mkAbbrevDecl scriptName
+          (mkConst ``PlutusScript)
+          (mkApp2 (mkConst ``PlutusScript.mk) langExpr (toExpr prog))
+      liftCoreM <| addAndCompile scriptDecl
 
-        if let .some hash := validator.hash then
-          liftCoreM <| addAndCompile <| mkAbbrevDecl
-            (Name.mkStr ns (sanitized ++ "_hash")) (mkConst ``String) (mkStrLit hash)
+      if let .some hash := validator.hash then
+        liftCoreM <| addAndCompile <| mkAbbrevDecl
+          (Name.mkStr ns (sanitized ++ "_hash")) (mkConst ``String) (mkStrLit hash)
 
-        if validator.parameters.size > 0 then
-          liftCoreM <| addAndCompile <| mkAbbrevDecl
-            (Name.mkStr ns (sanitized ++ "_paramCount"))
-            (mkConst ``Nat) (toExpr validator.parameters.size)
+      if validator.parameters.size > 0 then
+        liftCoreM <| addAndCompile <| mkAbbrevDecl
+          (Name.mkStr ns (sanitized ++ "_paramCount"))
+          (mkConst ``Nat) (toExpr validator.parameters.size)
 
-        -- The wrapper takes the plain name and refers to the renamed script.
-        if let some (args, steps, sem) := wrapper then
-          emitAppliedWrapper ns sanitized scriptShort args steps sem
+      -- The wrapper takes the plain name and refers to the renamed script.
+      if let some (args, steps, sem) := wrapper then
+        emitAppliedWrapper ns sanitized scriptShort args steps sem
 
-        -- A stable id is the UAL binding. Preserve title bindings for legacy callers.
-        if let some vid := validator.id then
-          let stable := sanitizeName vid
-          if stable != sanitized then
-            withTempNamespace ns do
-              elabCommand (← parseCommand s!"abbrev {escapeIdent stable} := {escapeIdent sanitized}")
-              if wrapper.isSome then
-                withTempNamespace ns do
-                  elabCommand (← parseCommand s!"abbrev {escapeIdent (stable ++ "_script")} := {escapeIdent scriptShort}")
+      -- A stable id is the UAL binding. Preserve title bindings for legacy callers.
+      if let some vid := validator.id then
+        let stable := sanitizeName vid
+        if stable != sanitized then
+          withTempNamespace ns do
+            elabCommand (← parseCommand s!"abbrev {escapeIdent stable} := {escapeIdent sanitized}")
+            if wrapper.isSome then
+              withTempNamespace ns do
+                elabCommand (← parseCommand s!"abbrev {escapeIdent (stable ++ "_script")} := {escapeIdent scriptShort}")
 
-        -- Reference the already-emitted constant (avoids duplicating the compiled AST)
-        let optScriptExpr :=
-          mkApp2 (.const ``Option.some [.zero]) (.const ``PlutusScript [])
-                 (.const scriptName [])
-        viExprs := viExprs.push (buildValidatorInfoExpr validator optScriptExpr)
+      -- Reference the already-emitted constant (avoids duplicating the compiled AST)
+      let optScriptExpr :=
+        mkApp2 (.const ``Option.some [.zero]) (.const ``PlutusScript [])
+               (.const scriptName [])
+      viExprs := viExprs.push (buildValidatorInfoExpr validator optScriptExpr)
 
   -- Emit top-level BlueprintInfo value
   liftCoreM <| addAndCompile <|
@@ -1463,11 +1512,31 @@ unapplied PlutusScript."
 
   return blueprint
 
+where
+  /-- Decodes a validator's `compiledCode`, with the ledger's checks if `checks`. -/
+  decodeValidator (lang : PlutusVersion) (checks : Bool) (protocolVersion? : Option MajorProtocolVersion)
+      (validator : BlueprintValidator) (code : String) : CommandElabM Term.Program := do
+    if checks then
+      let sem? := match validator.budget with
+        | some (.semanticSteps _ sem) => some sem
+        | _                           => none
+      let pv ← match checkingProtocolVersion lang sem? protocolVersion? with
+        | .ok pv   => pure pv
+        | .error e => throwError s!"Blueprint: validator '{validator.title}': {e}"
+      match checkedScriptFromSingleCborHex lang pv code with
+      | .ok prog                          => pure prog
+      | .error (.decode (.malformed msg)) => throwError s!"Blueprint: failed to decode '{validator.title}': {msg}"
+      | .error e                          => throwError (ledgerCheckMessage s!"Blueprint: validator '{validator.title}'" lang pv e)
+    else
+      match singleCborEncodedScriptFromHex? code with
+      | .error msg => throwError s!"Blueprint: failed to decode '{validator.title}': {msg}"
+      | .ok prog   => pure prog
+
 @[command_elab import_blueprints]
 def importBlueprintsImpl : CommandElab := fun stx => do
   let nsIdent  := stx[1]
   let pathLit  := stx[2]
   let some filepath := pathLit.isStrLit? | throwErrorAt pathLit "string literal expected"
-  discard <| elabBlueprintImport nsIdent.getId filepath
+  discard <| elabBlueprintImport nsIdent.getId filepath (protocolVersion? := protocolVersionArg? stx[3])
 
 end PlutusCore.UPLC.BlueprintEncoding

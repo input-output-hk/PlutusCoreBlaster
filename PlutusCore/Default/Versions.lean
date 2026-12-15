@@ -33,6 +33,12 @@ def plominPV : MajorProtocolVersion := 10
 /-- van Rossem. -/
 def vanRossemPV : MajorProtocolVersion := 11
 
+/-- Mainnet's major protocol version: van Rossem, since 2026-07-18. Script imports make
+    the ledger's checks at this protocol version unless told otherwise. Update it, and
+    the `ProtocolVersion` default in `Default/Basic.lean`, when the next hard fork
+    ships. -/
+def mainnetPV : MajorProtocolVersion := vanRossemPV
+
 /-- The range of protocol versions that `pv` is in, for evaluating a script that
     was decoded at `pv`. -/
 def MajorProtocolVersion.toProtocolVersion (pv : MajorProtocolVersion) : ProtocolVersion :=
@@ -110,6 +116,7 @@ export Internal
     changPV
     plominPV
     vanRossemPV
+    mainnetPV
     MajorProtocolVersion.toProtocolVersion
     functionIntroducedIn
     MaxBounds

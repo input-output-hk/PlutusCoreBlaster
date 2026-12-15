@@ -3,6 +3,7 @@ import Lean
 import PlutusCore.Cbor
 import PlutusCore.Default
 import PlutusCore.UPLC.FlatEncoding
+import PlutusCore.UPLC.LedgerEvaluation
 import PlutusCore.UPLC.PlutusScript
 import PlutusCore.UPLC.Term
 import PlutusCore.UPLC.TextEncoding
@@ -11,10 +12,21 @@ namespace PlutusCore.UPLC.ScriptEncoding
 
 open FlatEncoding (decodeProgramFromByteString)
 open PlutusCore.Cbor (decodeDefiniteBytestring decodeLargeBytestring)
-open PlutusCore.Default (MajorProtocolVersion PlutusVersion functionIntroducedIn maxBoundsByPV)
+open PlutusCore.Default (MajorProtocolVersion PlutusVersion functionIntroducedIn mainnetPV maxBoundsByPV)
+open PlutusCore.UPLC.LedgerEvaluation (EvaluationError mkTermToEvaluate)
 open PlutusCore.UPLC.TextEncoding (programFromString)
 open PlutusScript
 open Term
+
+/-- Whether `#import_uplc`, `#import_blueprints` and `#verify_blueprint` reject a script
+    that the ledger would reject whatever its arguments (see `checkProgram`). On by
+    default. Turn it off, with `set_option plutusCore.ledgerChecks false in`, to import
+    a UPLC program that is not a ledger script. -/
+register_option plutusCore.ledgerChecks : Bool := {
+  defValue := true
+  descr := "whether #import_uplc, #import_blueprints and #verify_blueprint reject a script \
+    that the ledger would reject"
+}
 
 namespace Internal
 
@@ -237,20 +249,131 @@ def deserialiseScriptFromDoubleCborHex (lang : PlutusVersion) (pv : MajorProtoco
   unless rest.isEmpty do throw (.malformed "bytes follow the outer CBOR bytestring")
   deserialiseScript lang pv script
 
+/-- The name of a builtin's constructor: `SerializeData`. -/
+private def builtinName (b : BuiltinFun) : String :=
+  ((toString (repr b)).splitOn ".").getLast!
+
+instance : ToString ScriptDecodeError where
+  toString
+    | .ledgerLanguageNotAvailable lang introducedIn pv =>
+        s!"{lang.name} is not available at protocol version {pv}, only from {introducedIn}"
+    | .malformed reason => reason
+    | .builtinNotAvailable b lang pv =>
+        s!"the builtin {builtinName b} is not available to {lang.name} at protocol version {pv}, \
+          only from {functionIntroducedIn b lang}"
+    | .constantTypeTooLarge t pv =>
+        s!"the type of a constant has {t.size} nodes, more than the \
+          {((maxBoundsByPV pv).constantTypeSize.getD 0)} that protocol version {pv} allows"
+    | .constrTooManyFields fields pv =>
+        s!"a constr has {fields} fields, more than the \
+          {((maxBoundsByPV pv).constrFields.getD 0)} that protocol version {pv} allows"
+    | .remainder bytes =>
+        let follow := if bytes.length == 1 then "1 byte follows" else s!"{bytes.length} bytes follow"
+        s!"{follow} the script's CBOR bytestring, which PlutusV3 does not allow"
+
+/-! ### Importing a script as the ledger checks it -/
+
+/-- Why the ledger rejects a script whatever its arguments: a check it makes when it
+    decodes the script (phase 1), or one it makes before it evaluates it (phase 2). -/
+inductive LedgerScriptError
+  /-- A check of `deserialiseScript`. -/
+  | decode (e : ScriptDecodeError)
+  /-- A check of `mkTermToEvaluate`: the Plutus Core version, or free variables. -/
+  | evaluation (e : EvaluationError)
+deriving BEq, Repr
+
+instance : ToString LedgerScriptError where
+  toString
+    | .decode e     => toString e
+    | .evaluation e => toString e
+
+/-- The checks the ledger makes on program `p`, a script of ledger language `lang`,
+    before it evaluates it at major protocol version `pv`: `mkTermToEvaluate` on no
+    arguments. The ledger applies a script to closed `Data` constants, so the applied
+    script has a free variable exactly when the script has one. -/
+def checkForEvaluation (lang : PlutusVersion) (pv : MajorProtocolVersion) (p : Program) : Except LedgerScriptError Unit :=
+  match mkTermToEvaluate lang pv p [] with
+  | .ok _    => pure ()
+  | .error e => throw (.evaluation e)
+
+/-- The checks the ledger makes on program `p`, a script of ledger language `lang`, at
+    major protocol version `pv`, whatever its arguments, except those on how the script
+    is serialised. In the ledger's order:
+
+    1. `lang` is available at `pv`;
+    2. `termDecodeError`: the builtins are available to `lang` at `pv` and, from van
+       Rossem, the constants' types and the `constr`s are not too large;
+    3. the Plutus Core version is available to `lang` at `pv`;
+    4. there are no free variables.
+
+    The ledger makes 1 and 2 when it decodes the script, and 3 and 4 before it evaluates
+    it. `checkedScriptFromSingleCborHex` also makes the checks on the CBOR. The others
+    are about a run: a PlutusV3 script must return `unit` (`isSuccessfulFor`), within
+    the budget. -/
+def checkProgram (lang : PlutusVersion) (pv : MajorProtocolVersion) (p : Program) : Except LedgerScriptError Unit := do
+  unless lang.introducedIn ≤ pv do
+    throw (.decode (.ledgerLanguageNotAvailable lang lang.introducedIn pv))
+  let .Program _ t := p
+  if let some e := termDecodeError lang pv t then throw (.decode e)
+  checkForEvaluation lang pv p
+
+/-- Decodes a serialised script in hexadecimal, as `deserialiseScriptFromSingleCborHex`
+    does, and makes the checks the ledger makes before it evaluates the script
+    (`checkForEvaluation`). These are all of `checkProgram`'s, and those on the CBOR. -/
+def checkedScriptFromSingleCborHex (lang : PlutusVersion) (pv : MajorProtocolVersion) (s : String) : Except LedgerScriptError Program := do
+  let p ← (deserialiseScriptFromSingleCborHex lang pv s).mapError .decode
+  checkForEvaluation lang pv p
+  return p
+
+/-- `checkedScriptFromSingleCborHex` for a script wrapped in one more CBOR bytestring,
+    as `deserialiseScriptFromDoubleCborHex` reads it. -/
+def checkedScriptFromDoubleCborHex (lang : PlutusVersion) (pv : MajorProtocolVersion) (s : String) : Except LedgerScriptError Program := do
+  let p ← (deserialiseScriptFromDoubleCborHex lang pv s).mapError .decode
+  checkForEvaluation lang pv p
+  return p
+
+/-- `(protocolVersion := n)`: the major protocol version at which a command that imports
+    scripts makes the ledger's checks. -/
+syntax protocolVersionArg := " (" &"protocolVersion" " := " num ")"
+
+/-- The protocol version of an optional `protocolVersionArg`, if it is there. -/
+def protocolVersionArg? (stx : Syntax) : Option MajorProtocolVersion :=
+  stx.getOptional?.bind (·[3].isNatLit?)
+
+/-- Whether the ledger's checks are on (`plutusCore.ledgerChecks`). -/
+def ledgerChecksEnabled [Monad m] [MonadOptions m] : m Bool :=
+  return plutusCore.ledgerChecks.get (← getOptions)
+
+/-- The message for a script that fails the ledger's checks. -/
+def ledgerCheckMessage (what : String) (lang : PlutusVersion) (pv : MajorProtocolVersion) (e : LedgerScriptError) : String :=
+  s!"{what} is not a {lang.name} script that the ledger accepts at protocol version {pv}: {e}\n\
+    (`set_option plutusCore.ledgerChecks false in` imports it without the ledger's checks.)"
+
+/-- The ledger language and protocol version at which an import makes the ledger's
+    checks, or `none` if it makes none. -/
+abbrev ImportCheck := Option (PlutusVersion × MajorProtocolVersion)
+
 /--
 Imports a UPLC program from a file at compile time and returns a `PlutusScript` instance
 
-Syntax: `#import_uplc <identifier> <lang> <format> <filepath>`
+Syntax: `#import_uplc <identifier> <lang> <format> <filepath> [(protocolVersion := <n>)]`
 
 Supported formats: `textual`, `flat`, `flat_hex`, `single_cbor_hex`, `double_cbor_hex`
 Supported plutus ledger language: `PlutusV1`, `PlutusV2`, `PlutusV3`
 
+The program must be a script that the ledger accepts in language `<lang>` at major protocol
+version `<n>`, mainnet's (`mainnetPV`) when it is not given, whatever its arguments: see
+`checkProgram`. For `single_cbor_hex` and `double_cbor_hex`, its CBOR must also be what the
+ledger accepts (`deserialiseScript`). `set_option plutusCore.ledgerChecks false in` turns
+these checks off.
+
 Example:
 ```lean4
 #import_uplc myValidator PlutusV2 flat "scripts/validator.flat"
+#import_uplc oldValidator PlutusV2 single_cbor_hex "scripts/old.cbor_hex" (protocolVersion := 10)
 ```
 -/
-syntax (name := import_uplc) "#import_uplc" ident ident ident str : command
+syntax (name := import_uplc) "#import_uplc" ident ident ident str (protocolVersionArg)? : command
 
 /-- Elaboration for the #import_uplc command -/
 @[command_elab import_uplc]
@@ -278,11 +401,11 @@ def importUplcImp : CommandElab := fun stx => do
     return stx.getId
 
   /-- Extracts the plutus language from syntax -/
-  validLang (stx : Syntax) : TermElabM Expr := do
+  validLang (stx : Syntax) : TermElabM PlutusVersion := do
    match stx.getId with
-   | `PlutusV1 => mkConst ``PlutusLanguage.PlutusV1
-   | `PlutusV2 => mkConst ``PlutusLanguage.PlutusV2
-   | `PlutusV3 => mkConst ``PlutusLanguage.PlutusV3
+   | `PlutusV1 => pure .plutusV1
+   | `PlutusV2 => pure .plutusV2
+   | `PlutusV3 => pure .plutusV3
    | n => throwErrorAt stx s!"Unsupported plutus ledeger language {n}"
 
   /-- Extracts a filename string from syntax -/
@@ -334,79 +457,108 @@ def importUplcImp : CommandElab := fun stx => do
       let path := System.FilePath.mk filename
       IO.FS.readFile path
 
+  /-- Makes `checkProgram` on a program decoded from `filename` without the ledger's
+      checks, if `check` says so. -/
+  checkDecoded (filename : String) (check : ImportCheck) (p : Program) : TermElabM Unit := do
+    if let some (lang, pv) := check then
+      if let .error e := checkProgram lang pv p then
+        throwError (ledgerCheckMessage s!"'{filename}'" lang pv e)
+
+  /-- Decodes a CBOR-wrapped script from `filename`: with `checked`, which makes the
+      ledger's checks, if `check` says so, and with `unchecked` otherwise. A script that
+      is not well formed is reported with `decodingErrorWithSuggestion`, as `format`. -/
+  decodeCbor (filename content : String) (format : Name) (check : ImportCheck)
+      (checked : PlutusVersion → MajorProtocolVersion → String → Except LedgerScriptError Program)
+      (unchecked : String → Except String Program) : TermElabM Program := do
+    match check with
+    | none =>
+      match unchecked content with
+      | .ok p      => return p
+      | .error msg => throwError (decodingErrorWithSuggestion content format filename (some msg))
+    | some (lang, pv) =>
+      match checked lang pv content with
+      | .ok p                              => return p
+      | .error (.decode (.malformed msg)) => throwError (decodingErrorWithSuggestion content format filename (some msg))
+      | .error e                           => throwError (ledgerCheckMessage s!"'{filename}'" lang pv e)
+
   /-- Parses a textual UPLC file and returns the resulting expression -/
-  parseTextualUplc (filename : String) : TermElabM Expr := do
+  parseTextualUplc (filename : String) (check : ImportCheck) : TermElabM Expr := do
     let content ← readFileContents filename
     match programFromString content with
     | .ok p =>
+        checkDecoded filename check p
         logInfo s!"Successfully decoded textual '{filename}'"
         return (toExpr p)
     | .error msg =>
         throwError (decodingErrorWithSuggestion content `textual filename (some msg))
 
   /-- Parses a flat-encoded UPLC file and returns the resulting expression -/
-  parseFlatUplc (filename : String) : TermElabM Expr := do
+  parseFlatUplc (filename : String) (check : ImportCheck) : TermElabM Expr := do
     let content ← readFileContents filename
     match decodeProgramFromByteString content with
     | .some p =>
+        checkDecoded filename check p
         logInfo s!"Successfully decoded flat '{filename}'"
         return (toExpr p)
     | .none =>
         throwError (decodingErrorWithSuggestion content `flat filename)
 
   /-- Parses a flat hex-encoded UPLC file and returns the resulting expression -/
-  parseFlatHexUplc (filename : String) : TermElabM Expr := do
+  parseFlatHexUplc (filename : String) (check : ImportCheck) : TermElabM Expr := do
     let content ← liftM $ do
       let path := System.FilePath.mk filename
       IO.FS.readFile path
     let content' := String.trim content
     match flatEncodedScriptFromHex? content' with
     | .ok p =>
+        checkDecoded filename check p
         logInfo s!"Successfully decoded flat hex '{filename}'"
         return (toExpr p)
     | .error msg =>
         throwError (decodingErrorWithSuggestion content' `flat_hex filename (some msg))
 
   /-- Parses a single CBOR hex-encoded UPLC file and returns the resulting expression -/
-  parseSingleCborHexUplc (filename : String) : TermElabM Expr := do
+  parseSingleCborHexUplc (filename : String) (check : ImportCheck) : TermElabM Expr := do
     let content ← liftM $ do
       let path := System.FilePath.mk filename
       IO.FS.readFile path
-    let content' := String.trim content
-    match singleCborEncodedScriptFromHex? content' with
-    | .ok p =>
-        logInfo s!"Successfully decoded single CBOR hex '{filename}'"
-        return (toExpr p)
-    | .error msg =>
-        throwError (decodingErrorWithSuggestion content' `single_cbor_hex filename (some msg))
+    let p ← decodeCbor filename (String.trim content) `single_cbor_hex check
+      checkedScriptFromSingleCborHex singleCborEncodedScriptFromHex?
+    logInfo s!"Successfully decoded single CBOR hex '{filename}'"
+    return (toExpr p)
 
   /-- Parses a double CBOR hex-encoded UPLC file and returns the resulting expression -/
-  parseDoubleCborHexUplc (filename : String) : TermElabM Expr := do
+  parseDoubleCborHexUplc (filename : String) (check : ImportCheck) : TermElabM Expr := do
     let content ← liftM $ do
       let path := System.FilePath.mk filename
       IO.FS.readFile path
-    let content' := String.trim content
-    match doubleCborEncodedScriptFromHex? content' with
-    | .ok p =>
-        logInfo s!"Successfully decoded double CBOR hex '{filename}'"
-        return (toExpr p)
-    | .error msg =>
-        throwError (decodingErrorWithSuggestion content' `double_cbor_hex filename (some msg))
+    let p ← decodeCbor filename (String.trim content) `double_cbor_hex check
+      checkedScriptFromDoubleCborHex doubleCborEncodedScriptFromHex?
+    logInfo s!"Successfully decoded double CBOR hex '{filename}'"
+    return (toExpr p)
 
-  /-- Parses a UPLC file and returns the resulting expression based on format -/
+  /-- Parses a UPLC file and returns the resulting expression based on format. With
+      `plutusCore.ledgerChecks` on, it first checks that the ledger language is
+      available at the protocol version, as the ledger does before it decodes a
+      script. -/
   parseUplcFile (stx : Syntax) : TermElabM Expr := do
     let lang ← validLang stx[2]
     let format ← getFormat stx[3]
     let filename ← validFilename stx[4]
+    let pv := (protocolVersionArg? stx[5]).getD mainnetPV
+    let check : ImportCheck := if ← ledgerChecksEnabled then some (lang, pv) else none
+    if check.isSome && !(lang.introducedIn ≤ pv) then
+      throwError (ledgerCheckMessage s!"'{filename}'" lang pv
+        (.decode (.ledgerLanguageNotAvailable lang lang.introducedIn pv)))
     let uplc ←
       match format with
-      | `textual         => parseTextualUplc filename
-      | `flat            => parseFlatUplc filename
-      | `flat_hex        => parseFlatHexUplc filename
-      | `single_cbor_hex => parseSingleCborHexUplc filename
-      | `double_cbor_hex => parseDoubleCborHexUplc filename
+      | `textual         => parseTextualUplc filename check
+      | `flat            => parseFlatUplc filename check
+      | `flat_hex        => parseFlatHexUplc filename check
+      | `single_cbor_hex => parseSingleCborHexUplc filename check
+      | `double_cbor_hex => parseDoubleCborHexUplc filename check
       | _                => throwErrorAt stx[3] m!"unsupported format '{format}', expected 'textual', 'flat', 'flat_hex', 'single_cbor_hex', or 'double_cbor_hex'"
-    return mkApp2 (mkConst ``PlutusScript.mk) lang uplc
+    return mkApp2 (mkConst ``PlutusScript.mk) (toExpr lang) uplc
 
 
 end Internal
@@ -414,6 +566,10 @@ end Internal
 export Internal
   ( singleCborEncodedScriptFromHex?
     singleCborEncodedScriptFromHex!
+    checkForEvaluation
+    checkProgram
+    checkedScriptFromDoubleCborHex
+    checkedScriptFromSingleCborHex
     deserialiseScript
     deserialiseScriptFromDoubleCborHex
     deserialiseScriptFromSingleCborHex
@@ -423,6 +579,7 @@ export Internal
     flatEncodedScriptFromBytestring!
     flatEncodedScriptFromHex?
     flatEncodedScriptFromHex!
+    LedgerScriptError
     ScriptDecodeError
     termDecodeError
     termsDecodeError

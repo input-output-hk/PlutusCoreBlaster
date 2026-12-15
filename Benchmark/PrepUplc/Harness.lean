@@ -30,7 +30,7 @@ namespace Benchmark.PrepUplc
 
 open Lean Elab Command
 open PlutusCore.UPLC.CekMachine (step initialState applyParams)
-open PlutusCore.UPLC.PlutusScript (PlutusScript PlutusLanguage)
+open PlutusCore.UPLC.PlutusScript (PlutusScript)
 open PlutusCore.UPLC.Term (Program)
 
 register_option bench.prepUplc.runs : Nat := {
@@ -364,7 +364,7 @@ def elabBenchPrepUplc : CommandElab := (λ stx => withBenchOptions do
       -- `#prep_uplc` wants a `PlutusScript`; the ledger language plays no part in it.
       liftCoreM <| addAndCompile <| .defnDecl {
         name := scriptName, levelParams := [], type := mkConst ``PlutusScript,
-        value := mkApp2 (mkConst ``PlutusScript.mk) (mkConst ``PlutusLanguage.PlutusV3) (mkConst const),
+        value := mkApp2 (mkConst ``PlutusScript.mk) (mkConst ``PlutusCore.Default.Internal.PlutusVersion.plutusV3) (mkConst const),
         hints := .abbrev, safety := .safe }
       pure scriptName
     | t => throwErrorAt stx[2] m!"expected a `PlutusScript` or a `Program`, got {t}"
