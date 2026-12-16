@@ -1,6 +1,6 @@
 import PlutusCore.ByteString
-import PlutusCore.Integer
 import PlutusCore.Data
+import PlutusCore.Integer
 
 namespace PlutusCore.Cbor
 
@@ -583,6 +583,11 @@ def decodeLargeBytestring (s : String) : Option (String × String) :=
         then Prod.map String.mk String.mk <$> decodeLargeBlocks s'
         else .none
 
+/-- Decodes a definite-length bytestring of any length, as cborg's `decodeBytes` does.
+    Unlike `decodeLargeBytestring`, it rejects an indefinite-length (chunked) one. -/
+def decodeDefiniteBytestring (s : String) : Option (String × String) :=
+  Prod.map String.mk String.mk <$> decodeLargeBlock s.data
+
 /-- Reconstructs a natural number from its big endian representation. -/
 -- Spec B.6. stoi
 def stoi (s : String) : Nat :=
@@ -852,6 +857,7 @@ export CborInternal
     -- decoding
     decodeBytestring
     decodeLargeBytestring
+    decodeDefiniteBytestring
     decodeInt
     decodeData
   )

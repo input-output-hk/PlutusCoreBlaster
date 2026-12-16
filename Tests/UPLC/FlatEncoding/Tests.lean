@@ -211,4 +211,44 @@ private def bstr (s : String) : PlutusCore.ByteString.ByteString := ⟨s⟩
 -- quantity -2^127 - 1
 #guard (decodeProgramFromHexString "0101004ea101aa008101aa008180808080808080808080808080808080800401").isNone
 
+-- Padding and 64-bit naturals. Every vector below was checked against the Plutus
+-- 1.64.0.0 `uplc` executable (`evaluate --if flat`).
+
+private def termOf? (hex : String) : Option Term :=
+  (decodeProgramFromHexString hex).map fun (.Program _ t) => t
+
+-- Padding is any number of `0` bits, then a `1`, so it may be longer than a byte:
+-- `(program 1.0.0 (error))` padded with 16 and with 24 bits.
+#guard decodeProgramFromHexString "0100006001" == some (.Program (.Version 1 0 0) .Error)
+#guard decodeProgramFromHexString "010000600001" == some (.Program (.Version 1 0 0) .Error)
+-- It must still end with a `1`.
+#guard (decodeProgramFromHexString "01000060").isNone
+
+-- The same holds before the chunks of a bytestring: `(con bytestring #)` and
+-- `(con string "a")` with 14 bits of padding before them.
+#guard termOf? "0100004880010001" == some (.Const (.ByteString (bstr "")))
+#guard termOf? "01000049000101610001" == some (.Const (.String "a"))
+-- But the chunks must start on a byte boundary (1.64: "usedBits /= 0"):
+-- `(con bytestring #)` with 1 and 7 bits of padding, which end 3 and 1 bits past one.
+#guard (decodeProgramFromHexString "01000048a001").isNone
+#guard (decodeProgramFromHexString "01000048808001").isNone
+
+-- A de Bruijn index is a `Word64`. 1.64 decodes index 0, which refers to no binder,
+-- and rejects it only when it checks the scope of the program (`FreeIndex 0`).
+-- `Term.Var` counts from 0, so index `n` decodes to `n - 1` modulo 2 ^ 64.
+#guard termOf? "0100000001" == some (.Var (2 ^ 64 - 1))
+#guard termOf? "0100000ffffffffffffffffff011" == some (.Var (2 ^ 64 - 2))
+#guard (decodeProgramFromHexString "0100000808080808080808080021").isNone -- index 2 ^ 64
+-- A `Word64` has at most ten 7-bit chunks, even a small one ("Unexpected extra byte in
+-- unsigned integer"): `(lam x x)` with index 1 in ten and in eleven chunks.
+#guard termOf? "010000208180808080808080800001" == some (.Lam (.Var 0))
+#guard (decodeProgramFromHexString "01000020818080808080808080800001").isNone
+
+-- A `constr` tag is a `Word64` too: tags 2 ^ 64 - 1 and 2 ^ 64, and tag 0 in ten and
+-- in eleven chunks.
+#guard termOf? "0101008ffffffffffffffffff011" == some (.Constr (2 ^ 64 - 1) [])
+#guard (decodeProgramFromHexString "0101008808080808080808080021").isNone
+#guard termOf? "0101008808080808080808080001" == some (.Constr 0 [])
+#guard (decodeProgramFromHexString "010100880808080808080808080001").isNone
+
 end PlutusCore.UPLC.FlatEncoding
