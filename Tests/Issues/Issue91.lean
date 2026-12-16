@@ -11,8 +11,8 @@ import PlutusCore.UPLC
 --    protocol version. Version 1.0.0 is available from the protocol version at which
 --    the language is. Version 1.1.0 is available to PlutusV3 from Chang (protocol
 --    version 9), but to PlutusV1 and PlutusV2 only from van Rossem (11);
--- 2. that the script, applied to its arguments, has no free variables, even ones that
---    evaluation would never reach;
+-- 2. that the script, applied to its arguments, has no free variables outside `constr`
+--    and `case`, even ones that evaluation would never reach;
 -- 3. that a PlutusV3 script returns `unit`.
 --
 -- The cases for check 1 are those of `testLanguageVersions` in 1.64's
@@ -129,9 +129,9 @@ private def v110unitHex : String := "450101004981"
 
 /-! ## Check 2: free variables
 
-Variables are de Bruijn indices from 0 here and from 1 in Haskell, where index 0 is
-never bound. The Haskell tests use index 0 for a free variable; the term below uses
-the first index that no binder binds. -/
+Variables are de Bruijn indices from 0 here and from 1 in Flat, where index 0 is never
+bound and decodes to `Var (2 ^ 64 - 1)` here (`decodeVar`). The error gives the first
+free variable's index as Flat writes it (`FreeIndex`). -/
 
 /-- `(program 1.1.0 (lam x (delay <index 5>)))` in Flat: the issue's example. Index 5,
     counting from 1, reaches four binders past the only one. 1.64's `uplc evaluate`
@@ -143,7 +143,7 @@ private def issueScriptClosed : Option Program := decodeProgramFromHexString "01
 
 #guard issueScript.map halts == some true
 #guard langs.all fun lang =>
-  issueScript.map (fun p => errorOf (run lang vanRossemPV p)) == some (some .freeVariable)
+  issueScript.map (fun p => errorOf (run lang vanRossemPV p)) == some (some (.freeVariable 5))
 -- The closed one passes the check; as a PlutusV3 script it returns a lambda, not `unit`.
 #guard issueScriptClosed.map (fun p => outcome (run .plutusV1 vanRossemPV p)) == some (ok 16100 200)
 #guard issueScriptClosed.map (fun p => outcome (run .plutusV3 vanRossemPV p)) ==
@@ -154,24 +154,26 @@ private def issueScriptClosed : Option Program := decodeProgramFromHexString "01
 private def evalAPI (t : Term) : Option EvaluationError :=
   errorOf (run .plutusV1 vasilPV (.Program v100 t))
 
-/-- `\x y -> x`: `const0` in `UntypedPlutusCore/Test/DeBruijn/Good.hs`. -/
+/-- Flat's index 0: `var0` in `UntypedPlutusCore/Test/DeBruijn/Bad.hs`. -/
+private def var0 : Term := .Var (2 ^ 64 - 1)
+/-- `\x y -> x`: `const0` in `Good.hs`. -/
 private def const0 : Term := .Lam (.Lam (.Var 1))
-/-- A lambda whose body is the first variable it doesn't bind: `fun0var0` in `Bad.hs`. -/
-private def fun0var0 : Term := .Lam (.Var 1)
+/-- `fun0var0` in `Bad.hs`. -/
+private def fun0var0 : Term := .Lam var0
 private def ifThenElse (c t e : Term) : Term :=
   .Apply (.Apply (.Apply (.Force (.Builtin .IfThenElse)) c) t) e
 private def true_ : Term := .Const (.Bool true)
 
 /-- The terms of `testWith` in `Spec/Eval.hs`, each of which fails the check. -/
 private def spec : List (String × Term) :=
-  [ ("delay0",     .Delay (.Var 0))
+  [ ("delay0",     .Delay var0)
   , ("fun0var0",   fun0var0)
   , ("const0var0", .Apply (.Apply const0 unit) fun0var0)
-  , ("iteLazy0",   .Force (ifThenElse true_ (.Delay true_) (.Delay (.Var 0))))
-  , ("iteStrict0", ifThenElse true_ true_ (.Var 0))
+  , ("iteLazy0",   ifThenElse true_ (.Delay true_) (.Delay var0))
+  , ("iteStrict0", ifThenElse true_ true_ var0)
   ]
 
-#guard spec.all fun (_, t) => evalAPI t == some .freeVariable
+#guard spec.all fun (_, t) => evalAPI t == some (.freeVariable 0)
 -- The CEK machine alone reaches no free variable in any but `iteStrict0`.
 #guard spec.map (fun (n, t) => (n, halts (.Program v100 t))) ==
   [("delay0", true), ("fun0var0", true), ("const0var0", true), ("iteLazy0", true), ("iteStrict0", false)]
@@ -179,16 +181,20 @@ private def spec : List (String × Term) :=
 #guard evalAPI (.Delay unit) == none
 #guard evalAPI (.Lam (.Var 0)) == none
 #guard evalAPI (.Apply (.Apply const0 unit) (.Lam (.Var 0))) == none
-#guard evalAPI (.Force (ifThenElse true_ (.Delay true_) (.Delay true_))) == none
+#guard evalAPI (ifThenElse true_ (.Delay true_) (.Delay true_)) == none
 
 /-- `n` lambdas around `body`. -/
 private def lams : Nat → Term → Term
   | 0, body     => body
   | n + 1, body => .Lam (lams n body)
 
--- Under `n` binders, indices below `n` are bound: `deepFun0` in `Good.hs`.
-#guard (List.range 20).all fun n => isClosedUnder 0 (lams (n + 1) (.Var n))
-#guard (List.range 20).all fun n => !isClosedUnder 0 (lams n (.Var n))
+-- Under `n` binders, indices below `n` are bound: `deepFun0` in `Good.hs`. Flat's
+-- index 0 never is.
+#guard (List.range 20).all fun n => firstFreeIndex 0 (lams (n + 1) (.Var n)) == none
+#guard (List.range 20).all fun n => firstFreeIndex 0 (lams n (.Var n)) == some (n + 1)
+#guard (List.range 20).all fun n => firstFreeIndex 0 (lams n var0) == some 0
+-- The function is checked before its argument.
+#guard firstFreeIndex 0 (.Apply (.Lam (.Var 3)) (.Var 1)) == some 4
 
 /-- Places for a subterm in a PlutusV3 script that returns `unit`, none of which
     evaluation reaches but the first. -/
@@ -202,18 +208,35 @@ private def contexts : List (String × (Term → Term)) :=
       fun t => .Force (ifThenElse true_ (.Delay unit) (.Delay t)))
   ]
 
-/-- A variable that is free under up to 5 binders. -/
+/-- A variable that is free under up to 5 binders: Flat's index 6. -/
 private def free : Term := .Var 5
 
 private def v3 (t : Term) : Option EvaluationError := errorOf (run .plutusV3 vanRossemPV (.Program v110 t))
 
+-- `checkScope` looks inside neither `case` nor `constr`, so a free variable there that
+-- evaluation never reaches passes. These, and the results below, are what 1.64's
+-- `plutus --run` gives for the same Flat programs: it makes the same check, then
+-- evaluates the program.
 #guard contexts.all fun (_, c) => v3 (c unit) == none
-#guard contexts.all fun (_, c) => v3 (c free) == some .freeVariable
+#guard contexts.map (fun (n, c) => (n, v3 (c free))) ==
+  [ ("the script", some (.freeVariable 6)), ("an argument never forced", some (.freeVariable 6))
+  , ("a lambda never applied", some (.freeVariable 6)), ("a case branch not taken", none)
+  , ("a constr field", none), ("a builtin argument never forced", some (.freeVariable 6)) ]
 #guard contexts.all fun (n, c) => halts (.Program v110 (c free)) == (n != "the script")
+#guard outcome (run .plutusV3 vanRossemPV (.Program v110 (.Case (.Constr 0 []) [unit, free]))) ==
+  ok 48100 400
+#guard outcome (run .plutusV3 vanRossemPV (.Program v110 (.Case (.Constr 0 [.Delay free]) [.Lam unit]))) ==
+  ok 80100 600
+#guard v3 (.Case (.Constr 0 []) [unit, var0]) == none
+-- Not even at the scrutinee: a free variable that evaluation reaches fails it.
+#guard v3 (.Case free [unit]) == some .cekError
+-- The first free variable outside `case` is reported, even after one inside:
+-- `[(lam x (case (constr 0) (con unit ()) <index 9>)) (lam y <index 7>)]`.
+#guard v3 (.Apply (.Lam (.Case (.Constr 0 []) [unit, .Var 8])) (.Lam (.Var 6))) == some (.freeVariable 7)
 
 -- The arguments bind no variables: a script whose body is a lambda with a free
 -- variable fails even when applied to one.
-#guard errorOf (run .plutusV3 vanRossemPV (.Program v110 (.Lam free)) [.I 5]) == some .freeVariable
+#guard errorOf (run .plutusV3 vanRossemPV (.Program v110 (.Lam free)) [.I 5]) == some (.freeVariable 6)
 
 /-! ## Check 3: the value a script returns -/
 
@@ -286,8 +309,8 @@ private def firstIs5 : Program :=
 #guard errorOf (run .plutusV1 plominPV (.Program v110 free)) ==
   some (.plutusCoreVersionNotAvailable v110 .plutusV1 plominPV)
 -- Free variables before evaluation, even out of budget.
-#guard errorOf (run .plutusV3 vanRossemPV (.Program v110 (.Apply .Error free))) == some .freeVariable
-#guard errorOf (run .plutusV3 vanRossemPV (.Program v110 free) [] ⟨⟨0⟩, ⟨0⟩⟩) == some .freeVariable
+#guard errorOf (run .plutusV3 vanRossemPV (.Program v110 (.Apply .Error free))) == some (.freeVariable 6)
+#guard errorOf (run .plutusV3 vanRossemPV (.Program v110 free) [] ⟨⟨0⟩, ⟨0⟩⟩) == some (.freeVariable 6)
 -- Evaluation before the return value.
 #guard errorOf (run .plutusV3 vanRossemPV (.Program v110 true_) [] ⟨⟨0⟩, ⟨0⟩⟩) == some .budgetExhausted
 
