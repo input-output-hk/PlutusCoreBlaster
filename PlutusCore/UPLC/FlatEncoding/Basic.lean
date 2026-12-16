@@ -22,18 +22,14 @@ open PlutusCore.UPLC.Term
 
 namespace Internal
 
-/- Removes padding from the bit sequence. -/
+/- Removes padding from the bit sequence: any number of `0` bits, then a `1` (the
+   `Filler` of 1.64's Flat, read by `dFiller`). An encoder pads to the next byte
+   boundary, with at most eight bits, but 1.64 reads a longer filler too. -/
 -- Spec C.1.1. Padding
 def unpad : List Bool → Option (List Bool)
-  | false :: false :: false :: false :: false :: false :: false :: true :: s => .some s
-  | false :: false :: false :: false :: false :: false :: true          :: s => .some s
-  | false :: false :: false :: false :: false :: true                   :: s => .some s
-  | false :: false :: false :: false :: true                            :: s => .some s
-  | false :: false :: false :: true                                     :: s => .some s
-  | false :: false :: true                                              :: s => .some s
-  | false :: true                                                       :: s => .some s
-  | true                                                                :: s => .some s
-  | _                                                                        => .none
+  | false :: s => unpad s
+  | true  :: s => .some s
+  | []         => .none
 
 /- Decodes a fixed with natural number. -/
 -- Spec C.2.1. Fixed-width natural numbers
@@ -60,6 +56,27 @@ def decodeNat (s : List Bool) : Option (List Bool × Nat) := do
   let (s'', l)  ← decodeFixedNat 7 s'
   let series    := List.mapIdx (λ i ki => ki * 2 ^ (7 * i)) (ks ++ [l])
   .some (s'', List.sum series)
+
+/- Decodes the rest of a 64-bit natural number whose chunks so far add up to `acc`,
+   when this chunk is worth `2 ^ shift` and at most `left` more may follow it
+   (`wordStep` and `lastStep` in 1.64's `Decoder/Strict.hs`). -/
+def decodeWord64From (acc shift : Nat) : Nat → List Bool → Option (List Bool × Nat)
+  | 0, more :: s => do
+      -- The tenth chunk holds bit 63 only, and ends the number.
+      let (s', w) ← decodeFixedNat 7 s
+      if more || 1 < w then .none else .some (s', acc + w * 2 ^ shift)
+  | left + 1, more :: s => do
+      let (s', w) ← decodeFixedNat 7 s
+      if more
+        then decodeWord64From (acc + w * 2 ^ shift) (shift + 7) left s'
+        else .some (s', acc + w * 2 ^ shift)
+  | _, [] => .none
+
+/- Decodes a natural number below 2 ^ 64, encoded as by `decodeNat` but in at most ten
+   chunks, as 1.64 decodes a `Word64` (`dWord64`). 1.64 rejects a longer encoding even
+   of a smaller number ("Unexpected extra byte in unsigned integer"). -/
+def decodeWord64 (s : List Bool) : Option (List Bool × Nat) :=
+  decodeWord64From 0 0 9 s
 
 /- Decodes an integer. -/
 -- Spec C.2.4. Integers
@@ -91,9 +108,13 @@ partial def decodeCStar (s : List Bool) : Option (List Bool × List Char) := do
       let (s'', l) ← decodeCStar s'
       .some (s'', x ++ l)
 
-/- Decodes a Bytestring. -/
+/- Decodes a Bytestring. Its chunks must start on a byte boundary: 1.64 checks it after
+   the padding (`getChunksInfo`, "usedBits /= 0"). The bit sequence being decoded is
+   whole bytes (`decodeProgramFromBits`), so a bit starts a byte when the number of
+   bits from it to the end is a multiple of 8. -/
 def decodeBytestring (s : List Bool) : Option (List Bool × String) := do
   let unpadded ← unpad s
+  guard (unpadded.length % 8 = 0)
   let (s', r)  ← decodeCStar unpadded
   .some (s', ⟨r⟩)
 
@@ -316,12 +337,15 @@ def decodeBuiltinFun (_v : Version) (s : List Bool) : Option (List Bool × Built
   .some (s', builtinFun)
 
 /- Decodes a DeBruijn index.
-   Flat encodes 1-based relative indices (index 0 is invalid); `Term.Var`
-   uses 0-based indices (0 = innermost binder), so we subtract 1. -/
+   Flat encodes 1-based relative indices, as a `Word64` (1.64's `Index`); `Term.Var`
+   uses 0-based indices (0 = innermost binder), so we subtract 1 as 1.64 would, modulo
+   2 ^ 64. Index 0 refers to no binder, and neither does `Var (2 ^ 64 - 1)`, which it
+   decodes to: a program cannot have 2 ^ 64 binders. 1.64 decodes it too, and rejects
+   the program only when it checks that the program is closed, before evaluating it
+   (`checkScope` in `mkTermToEvaluate`), so the script fails in phase 2, not phase 1. -/
 def decodeVar (s : List Bool) : Option (List Bool × Nat) := do
-  let (s', n) ← decodeNat s
-  let _       ← Option.filter (λ () => n > 0) (.some ())
-  .some (s', n - 1)
+  let (s', n) ← decodeWord64 s
+  .some (s', (n + (2 ^ 64 - 1)) % 2 ^ 64)
 
 /- Decodes a UPLC term.
    `nextDeBruijn` counts enclosing binders and is used only to synthesize
@@ -340,7 +364,7 @@ partial def decodeTerm (v : Version) (nextDeBruijn : Nat) : List Bool → Option
   | false :: true  :: true  :: true  :: s => Prod.map id .Builtin <$> decodeBuiltinFun v s
   | true  :: false :: false :: false :: s => do
       let _        ← if v < .Version 1 1 0 then .none else .some ()
-      let (s' , i) ← Option.filter (λ (_, i) => i < 2 ^ 64) (decodeNat s)
+      let (s' , i) ← decodeWord64 s
       let (s'', l) ← decodeList (decodeTerm v nextDeBruijn) s'
       .some (s'', .Constr i l)
   | true  :: false :: false :: true  :: s => do
@@ -357,8 +381,11 @@ def decodeVersion (s : List Bool) : Option (List Bool × Version) := do
   let (s''', c) ← decodeNat s''
   .some (s''', .Version a b c)
 
-/- Decodes a Program from a bit sequence. -/
+/- Decodes a Program from a bit sequence of whole bytes. As in 1.64 (`unflatWith`), the
+   padding after the term may be longer than a byte, but must reach the end of the
+   bits. -/
 def decodeProgramFromBits (s : List Bool) : Option Program := do
+  guard (s.length % 8 = 0)
   let (s', version) ← decodeVersion s
   let (r , t      ) ← decodeTerm version 0 s'
   let unpadded      ← unpad r

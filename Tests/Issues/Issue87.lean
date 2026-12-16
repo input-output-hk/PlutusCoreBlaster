@@ -124,6 +124,17 @@ PlutusV1 is available from protocol version 5, PlutusV2 from 7 and PlutusV3 from
     (deserialiseScript lang pv (cborBytes (flat 1 0 0 ([true, false, false, true] ++ errorBits ++ [false])))
       matches .error (.malformed _))
 
+-- The Flat program is read as 1.64 reads it (see `Tests/UPLC/FlatEncoding/Tests.lean`):
+-- padding may be longer than a byte, but a bytestring's chunks must start on a byte
+-- boundary. A variable that no binder binds passes, even with de Bruijn index 0: 1.64
+-- rejects it only when it is about to evaluate the script, a phase-2 failure.
+-- `(program 1.0.0 (error))` padded with 16 bits, `(program 1.0.0 (con bytestring #))`
+-- with its chunks 3 bits past a byte boundary, and `(program 1.0.0 i0)`.
+#guard langs.all fun lang =>
+  termOf (deserialiseScriptFromSingleCborHex lang 11 "450100006001") == some .Error &&
+  (deserialiseScriptFromSingleCborHex lang 11 "4601000048a001" matches .error (.malformed _)) &&
+  termOf (deserialiseScriptFromSingleCborHex lang 11 "450100000001") == some (.Var (2 ^ 64 - 1))
+
 -- A script that passes decodes to what the decoder that makes no checks gives.
 #guard langs.all fun lang =>
   termOf (deserialiseScriptFromSingleCborHex lang 11 "480100002221200101") ==

@@ -196,7 +196,9 @@ end
     1. `lang` is available at `pv`;
     2. `script` starts with a definite-length CBOR bytestring that holds a
        Flat-encoded program. 1.64 reads the bytestring with cborg's `decodeBytes`,
-       which rejects an indefinite-length one;
+       which rejects an indefinite-length one. A variable that no binder binds, even
+       one with de Bruijn index 0, passes: 1.64 rejects it only when it is about to
+       evaluate the script, in phase 2;
     3. the program passes `termDecodeError`: it uses only builtins that `lang` has at
        `pv` and, from van Rossem, its constants' types and its `constr`s are not too
        large;
