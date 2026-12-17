@@ -20,6 +20,7 @@ open PlutusCore.UPLC.Builtins (ExpectedBuiltinArg ExpectedBuiltinArgs expectedAr
 open PlutusCore.UPLC.BuiltinFunctions.Evaluate (evaluateBuiltinFunction)
 open PlutusCore.UPLC.BuiltinFunctions.Unlifting (argTypes)
 open PlutusCore.UPLC.CekMachine
+open PlutusCore.UPLC.CostModels (defaultBuiltinCostModel)
 open PlutusCore.UPLC.CekValue
 open PlutusCore.UPLC.ExBudget (ExBudget)
 open PlutusCore.UPLC.FlatEncoding.Internal (builtinTable)
@@ -42,19 +43,18 @@ private def termArgs : ExpectedBuiltinArgs → Nat
 
 /-! ## Calls, and whether 1.64 charges them -/
 
-private def int (n : Int) : CekValue := .VCon (.Integer n)
-private def bs (s : String) : CekValue := .VCon (.ByteString ⟨s⟩)
-private def unit : CekValue := .VCon .Unit
-private def bool (b : Bool) : CekValue := .VCon (.Bool b)
-private def str (s : String) : CekValue := .VCon (.String s)
-private def ints (ns : List Int) : CekValue :=
-  .VCon (.ConstList (.AtomicType .TypeInteger) (ns.map .Integer))
-private def bools (bs : List Bool) : CekValue :=
-  .VCon (.ConstList (.AtomicType .TypeBool) (bs.map .Bool))
-private def g1 : CekValue := .VCon (.Bls12_381_G1_element default)
-private def g2 : CekValue := .VCon (.Bls12_381_G2_element default)
-/-- `(lam x x)`: a value, but not a constant. -/
-private def lam : CekValue := .VLam (.Var 0) []
+private def int  (n : Int)         : CekValue := .VCon (.Integer n)
+private def bs   (s : String)      : CekValue := .VCon (.ByteString ⟨s⟩)
+private def unit                   : CekValue := .VCon .Unit
+private def bool (b : Bool)        : CekValue := .VCon (.Bool b)
+private def str  (s : String)      : CekValue := .VCon (.String s)
+private def ints (ns : List Int)   : CekValue := .VCon (.ConstList (.AtomicType .TypeInteger) (ns.map .Integer))
+private def bools (bs : List Bool) : CekValue := .VCon (.ConstList (.AtomicType .TypeBool) (bs.map .Bool))
+private def g1                     : CekValue := .VCon (.Bls12_381_G1_element default)
+private def g2                     : CekValue := .VCon (.Bls12_381_G2_element default)
+private def lam                    : CekValue :=
+  -- `(lam x x)`: a value, but not a constant.
+  .VLam (.Var 0) []
 
 private structure Case where
   name    : String
@@ -164,7 +164,7 @@ private def cases : List Case :=
 private def mismatches : List String :=
   cases.filterMap fun c =>
     let Vs := c.args.reverse
-    let charged := builtinCallCost c.variant c.builtin Vs != ExBudget.zero
+    let charged := builtinCallCost c.variant (defaultBuiltinCostModel c.variant) c.builtin Vs != .zero
     -- A call that is not charged must also fail.
     let fails := (evaluateBuiltinFunction c.variant c.builtin Vs).isNone
     if charged == c.charged && (charged || fails) then none

@@ -19,6 +19,11 @@ import PlutusCore.UPLC
 -- `plutus-ledger-api/test/Spec/Versions.hs`, and those for check 2 are those of
 -- `testWith` in `Spec/Eval.hs`. Budgets are what 1.64's `uplc evaluate -c` reports for
 -- the same programs, with the arguments applied in the text.
+--
+-- The ledger charges the costs of an evaluation context, which it builds from the cost
+-- model parameters in the protocol parameters (`mkEvaluationContext` in 1.64's
+-- `PlutusLedgerApi/V*/EvaluationContext.hs`). The tests use each semantics variant's
+-- default costs (`defaultEvaluationContext`), except under "Cost model parameters".
 namespace Tests.Issue91
 
 open PlutusCore.Data (Data)
@@ -49,10 +54,12 @@ private def errorOf : Except EvaluationError α → Option EvaluationError
   | .error e => some e
   | .ok _    => none
 
-/-- What the ledger gives for `p`, a script of `lang`, at `pv`, applied to `args`. -/
+/-- What the ledger gives for `p`, a script of `lang`, at `pv`, applied to `args`, with
+    the costs of `ctx`. -/
 private def run (lang : PlutusVersion) (pv : MajorProtocolVersion) (p : Program)
-    (args : List Data := []) (b : ExBudget := budget) : Except EvaluationError ExBudget :=
-  evaluateScriptRestricting lang pv b p args
+    (args : List Data := []) (b : ExBudget := budget)
+    (ctx : EvaluationContext := defaultEvaluationContext lang) : Except EvaluationError ExBudget :=
+  evaluateScriptRestricting lang pv ctx b p args
 
 /-- The budget spent, as CPU and memory units, or the error. -/
 inductive Outcome
@@ -302,6 +309,71 @@ private def firstIs5 : Program :=
 #guard outcome (run .plutusV3 vanRossemPV v100script [] ⟨⟨16100⟩, ⟨200⟩⟩) == ok 16100 200
 #guard outcome (run .plutusV3 vanRossemPV v100script [] ⟨⟨16099⟩, ⟨200⟩⟩) == failsWith .budgetExhausted
 #guard outcome (run .plutusV3 vanRossemPV v100script [] ⟨⟨16100⟩, ⟨199⟩⟩) == failsWith .budgetExhausted
+
+/-! ## Cost model parameters
+
+The ledger's cost model parameters replace the numbers of each semantics variant's
+default cost model, but not its shapes (`applyCostModelParams`). -/
+
+/-- PlutusV1's cost model parameters in mainnet's Alonzo genesis
+    (`https://book.world.dev.cardano.org/environments/mainnet/alonzo-genesis.json`), in
+    the order of `paramNamesV1`. The genesis gives them by name, from before `blake2b`
+    became `blake2b_256` and `verifySignature` became `verifyEd25519Signature`; sorted by
+    those names, they are the first 166 of `paramNamesV1`. -/
+private def alonzoGenesisV1 : List Int := [
+  197209, 0, 1, 1, 396231, 621, 0, 1, 150000, 1000,
+  0, 1, 150000, 32, 2477736, 29175, 4, 29773, 100, 29773,
+  100, 29773, 100, 29773, 100, 29773, 100, 29773, 100, 100,
+  100, 29773, 100, 150000, 32, 150000, 32, 150000, 32, 150000,
+  1000, 0, 1, 150000, 32, 150000, 1000, 0, 8, 148000,
+  425507, 118, 0, 1, 1, 150000, 1000, 0, 8, 150000,
+  112536, 247, 1, 150000, 10000, 1, 136542, 1326, 1, 1000,
+  150000, 1000, 1, 150000, 32, 150000, 32, 150000, 32, 1,
+  1, 150000, 1, 150000, 4, 103599, 248, 1, 103599, 248,
+  1, 145276, 1366, 1, 179690, 497, 1, 150000, 32, 150000,
+  32, 150000, 32, 150000, 32, 150000, 32, 150000, 32, 148000,
+  425507, 118, 0, 1, 1, 61516, 11218, 0, 1, 150000,
+  32, 148000, 425507, 118, 0, 1, 1, 148000, 425507, 118,
+  0, 1, 1, 2477736, 29175, 4, 0, 82363, 4, 150000,
+  5000, 0, 1, 150000, 32, 197209, 0, 1, 1, 150000,
+  32, 150000, 32, 150000, 32, 150000, 32, 150000, 32, 150000,
+  32, 150000, 32, 3345831, 1, 1 ]
+
+private def alonzoV1 : Option EvaluationContext := (mkEvaluationContext .plutusV1 alonzoGenesisV1).toOption
+
+-- The parameters of the 166 builtins and costs added since get `int64Max`.
+#guard (tagWithParamNames .plutusV1 alonzoGenesisV1).2 == [.tooFewParams 332 166]
+#guard alonzoV1.isSome
+
+-- `(con bool True)` under variant A: 100 to start and 29773 for the constant, where the
+-- default is 23000. A budget of 25000 CPU units suffices for the default costs, but not
+-- for mainnet's at Alonzo.
+#guard alonzoV1.map (fun ctx => outcome (run .plutusV1 alonzoPV (.Program v100 true_) [] budget ctx)) ==
+  some (ok 29873 200)
+#guard outcome (run .plutusV1 alonzoPV (.Program v100 true_) [] ⟨⟨25000⟩, ⟨200⟩⟩) == ok 23100 200
+#guard alonzoV1.map (fun ctx => outcome (run .plutusV1 alonzoPV (.Program v100 true_) [] ⟨⟨25000⟩, ⟨200⟩⟩ ctx)) ==
+  some (failsWith .budgetExhausted)
+-- `[(builtin addInteger) (con integer 1) (con integer 2)]`: five steps of 29773 and 100,
+-- and `addInteger`'s 197209 + 0 * 1 CPU and 1 + 1 * 1 memory units, where variant A's
+-- defaults are 205665 + 812 * 1 and 1 + 1 * 1.
+private def add12 : Program :=
+  .Program v100 (.Apply (.Apply (.Builtin .AddInteger) (.Const (.Integer 1))) (.Const (.Integer 2)))
+#guard alonzoV1.map (fun ctx => outcome (run .plutusV1 alonzoPV add12 [] budget ctx)) ==
+  some (ok (100 + 5 * 29773 + 197209) (100 + 5 * 100 + 2))
+#guard outcome (run .plutusV1 alonzoPV add12) == ok (100 + 5 * 23000 + 205665 + 812) (100 + 5 * 100 + 2)
+
+-- The same parameters go to every variant of the language: at van Rossem (variant D),
+-- the constant costs 29773 too. `serialiseData`, which PlutusV1 has from van Rossem,
+-- costs `int64Max`, beyond any budget: its parameters come after Alonzo's 166.
+#guard alonzoV1.map (fun ctx => outcome (run .plutusV1 vanRossemPV (.Program v100 true_) [] budget ctx)) ==
+  some (ok 29873 200)
+#guard paramNamesV1[166]? == some "serialiseData-cpu-arguments-intercept"
+/-- `[(builtin serialiseData) (con data (I 1))]`. -/
+private def serialiseI1 : Program :=
+  .Program v110 (.Apply (.Builtin .SerializeData) (.Const (.Data (.I 1))))
+#guard alonzoV1.map (fun ctx => outcome (run .plutusV1 vanRossemPV serialiseI1 [] budget ctx)) ==
+  some (failsWith .budgetExhausted)
+#guard outcome (run .plutusV1 vanRossemPV serialiseI1) matches ok _ _
 
 /-! ## The order of the checks -/
 

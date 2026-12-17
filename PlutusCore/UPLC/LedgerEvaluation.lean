@@ -1,15 +1,18 @@
 import PlutusCore.Data
 import PlutusCore.Default
 import PlutusCore.UPLC.CekMachine
+import PlutusCore.UPLC.CostModels
 import PlutusCore.UPLC.ExBudget
+import PlutusCore.UPLC.LedgerEvaluation.ParamName
 import PlutusCore.UPLC.Term
 import PlutusCore.UPLC.Utils
 
 namespace PlutusCore.UPLC.LedgerEvaluation
 
 open PlutusCore.Data (Data)
-open PlutusCore.Default (MajorProtocolVersion PlutusVersion plcVersionAvailableIn)
+open PlutusCore.Default
 open PlutusCore.UPLC.CekMachine
+open PlutusCore.UPLC.CostModels
 open PlutusCore.UPLC.ExBudget (ExBudget)
 open PlutusCore.UPLC.Term
 open PlutusCore.UPLC.Utils (validReturnValue)
@@ -18,15 +21,19 @@ open PlutusCore.UPLC.Utils (validReturnValue)
 
 Before the ledger runs a decoded script it checks the script's Plutus Core version and
 that the script, applied to its arguments, has no free variables outside `constr` and
-`case`. After running it, it checks the value a PlutusV3 script returns. This follows
-`mkTermToEvaluate`, `evaluateScriptRestricting` and `processLogsAndErrors` in 1.64's
-`PlutusLedgerApi/Common/Eval.hs`. Decoding the script, with its own checks, is
+`case`. It runs the script with the costs of an evaluation context, which it builds from
+the cost model parameters in the protocol parameters. After running it, it checks the
+value a PlutusV3 script returns. This follows `mkTermToEvaluate`,
+`evaluateScriptRestricting` and `processLogsAndErrors` in 1.64's
+`PlutusLedgerApi/Common/Eval.hs`, and `mkEvaluationContext` in its
+`PlutusLedgerApi/V*/EvaluationContext.hs`. Decoding the script, with its own checks, is
 `ScriptEncoding.deserialiseScript`.
 
 Upstream, this is part of `plutus-ledger-api`, not `plutus-core`, so this module may
-move to CardanoLedgerApiBlaster, the Lean model of that API. So may
+move to CardanoLedgerApiBlaster, the Lean model of that API. So may `ParamName`,
 `Utils.validReturnValue`, `Utils.isSuccessfulFor` and `Default.plcVersionAvailableIn`.
-`firstFreeIndex` would stay here: upstream's `checkScope` is in `plutus-core`. -/
+`firstFreeIndex` and `CostModels.applyCostModelParams` would stay here: upstream's
+`checkScope` and `applyCostModelParams` are in `plutus-core`. -/
 
 /-- Why the ledger fails a script that it evaluates. This is a phase-2 failure: the
     transaction's collateral is taken (`EvaluationError` in 1.64's `Eval.hs`). -/
@@ -79,20 +86,102 @@ def mkTermToEvaluate (lang : PlutusVersion) (pv : MajorProtocolVersion) (p : Pro
   if let some i := firstFreeIndex 0 t then throw (.freeVariable i)
   pure t
 
+/-! ## Evaluation contexts -/
+
+/-- The largest `Int64`, which 1.64 gives every cost model parameter the ledger does not
+    pass a value for. -/
+def int64Max : Int := 9223372036854775807
+
+/-- The names of ledger language `lang`'s cost model parameters, in the order in which the
+    ledger lists their values (`ParamName`). -/
+def paramNames : PlutusVersion → List String
+  | .plutusV1 => paramNamesV1
+  | .plutusV2 => paramNamesV2
+  | .plutusV3 => paramNamesV3
+
+/-- A warning about the number of cost model parameter values (`CostModelApplyWarn` in
+    1.64). -/
+inductive CostModelApplyWarn
+  /-- More values than names (`CMTooManyParamsWarn`). -/
+  | tooManyParams (expected actual : Nat)
+  /-- Fewer values than names (`CMTooFewParamsWarn`). -/
+  | tooFewParams (expected actual : Nat)
+deriving Repr, BEq
+
+/-- The ledger's cost model parameter values `params` for ledger language `lang`, named
+    in order (`tagWithParamNames` in 1.64's `Common/ParamName.hs`), and a warning if
+    their number is not that of the names. Values past the last name are dropped. Names
+    past the last value get `int64Max`, so that what they cost is out of reach. -/
+def tagWithParamNames (lang : PlutusVersion) (params : List Int) : CostModelParams × List CostModelApplyWarn :=
+  let names    := paramNames lang
+  let expected := names.length
+  let actual   := params.length
+  if expected < actual
+    then (names.zip params, [.tooManyParams expected actual])
+    else if actual < expected
+      then (names.zip (params ++ List.replicate (expected - actual) int64Max), [.tooFewParams expected actual])
+      else (names.zip params, [])
+
+/-- The semantics variants ledger language `lang` has, one per range of protocol
+    versions (see `PlutusVersion.toSemanticsVariant`). -/
+def semanticsVariants : PlutusVersion → List BuiltinSemanticsVariant
+  | .plutusV1 | .plutusV2 => [.defaultFunSemanticsVariantA, .defaultFunSemanticsVariantB, .defaultFunSemanticsVariantD]
+  | .plutusV3             => [.defaultFunSemanticsVariantC, .defaultFunSemanticsVariantE]
+
+/-- What the ledger needs to run the scripts of one ledger language: the cost model of
+    each of the language's semantics variants (`EvaluationContext` in 1.64's `Eval.hs`).
+    The ledger builds it from the cost model parameters in the protocol parameters
+    (`mkEvaluationContext`), again whenever they change. -/
+structure EvaluationContext where
+  /-- The ledger language (`_evalCtxLedgerLang`). -/
+  lang : PlutusVersion
+  /-- The cost model of each of `semanticsVariants lang` (`_evalCtxMachParsCache`). -/
+  costModels : List (BuiltinSemanticsVariant × CostModel)
+
+/-- The evaluation context of ledger language `lang` for the ledger's cost model
+    parameter values `params`, in the order of `paramNames lang` (`mkEvaluationContext`
+    in 1.64's `V1/EvaluationContext.hs` … `V3/EvaluationContext.hs`). The parameters go to
+    the default cost model of each of `lang`'s semantics variants
+    (`applyCostModelParams`), which fails if one lacks a parameter. Warnings about the
+    number of values are left out: they are `tagWithParamNames`'. -/
+def mkEvaluationContext (lang : PlutusVersion) (params : List Int) : Except CostModelApplyError EvaluationContext := do
+  let (named, _) := tagWithParamNames lang params
+  let costModels ← (semanticsVariants lang).mapM (fun v => do
+    pure (v, ← applyCostModelParams (defaultCostModel v) named)
+  )
+  pure ⟨lang, costModels⟩
+
+/-- The evaluation context of ledger language `lang` with each semantics variant's default
+    cost model: the costs `cekExecuteProgramWithBudget` charges. The ledger never builds
+    this one, as it always applies the protocol parameters (`mkEvaluationContext`). -/
+def defaultEvaluationContext (lang : PlutusVersion) : EvaluationContext :=
+  ⟨lang, (semanticsVariants lang).map fun v => (v, defaultCostModel v)⟩
+
+/-- The semantics variant of the context's ledger language at major protocol version
+    `pv`, and its cost model (`toMachineParameters` in 1.64's `Eval.hs`). A context from
+    `mkEvaluationContext` has a cost model for every variant; for any other, 1.64 fails
+    where the variant's default stands in here. -/
+def EvaluationContext.machineParameters (ctx : EvaluationContext) (pv : MajorProtocolVersion) : BuiltinSemanticsVariant × CostModel :=
+  let v := ctx.lang.toSemanticsVariant pv.toProtocolVersion
+  (v, ((ctx.costModels.find? (·.1 = v)).map (·.2)).getD (defaultCostModel v))
+
+/-! ## Evaluating scripts -/
+
 /-- Evaluates program `p`, a script of ledger language `lang`, at major protocol
     version `pv` as the ledger does (`evaluateScriptRestricting` in 1.64's `Eval.hs`):
-    applied to the `Data` arguments `args`, within `budget`. Returns the budget spent.
-    The checks, in order:
+    applied to the `Data` arguments `args`, within `budget`, with the semantics and costs
+    that evaluation context `ctx` has for `pv` (`EvaluationContext.machineParameters`).
+    Returns the budget spent. The checks, in order:
 
     1. those of `mkTermToEvaluate`: the Plutus Core version is available, and there are
        no free variables outside `constr` and `case`;
     2. evaluation succeeds within `budget`;
     3. a PlutusV3 script returns `unit` (`validReturnValue`). -/
-def evaluateScriptRestricting (lang : PlutusVersion) (pv : MajorProtocolVersion) (budget : ExBudget)
-    (p : Program) (args : List Data) : Except EvaluationError ExBudget := do
-  let t ← mkTermToEvaluate lang pv p args
-  let .Program version _ := p
-  match cekExecuteProgramWithBudget (.Program version t) lang pv.toProtocolVersion [] budget with
+def evaluateScriptRestricting (lang : PlutusVersion) (pv : MajorProtocolVersion) (ctx : EvaluationContext) (budget : ExBudget) (p : Program) (args : List Data) : Except EvaluationError ExBudget := do
+  let t               ← mkTermToEvaluate lang pv p args
+  let ⟨version, _⟩    := p
+  let (semVar, costs) := ctx.machineParameters pv
+  match cekExecuteProgramWithCostModel (.Program version t) semVar pv.toProtocolVersion costs [] budget with
   | .Success result spent => if validReturnValue lang result then pure spent else throw .invalidReturnValue
   | .EvaluationError      => throw .cekError
   | .BudgetExhausted _    => throw .budgetExhausted

@@ -73,6 +73,7 @@ inductive BuiltinSemanticsVariant
   | defaultFunSemanticsVariantC
   | defaultFunSemanticsVariantD
   | defaultFunSemanticsVariantE
+deriving Repr, DecidableEq
 
 instance : Inhabited BuiltinSemanticsVariant where
   default := .defaultFunSemanticsVariantE

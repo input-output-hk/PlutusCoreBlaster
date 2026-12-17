@@ -41,8 +41,8 @@ example (args : List PlutusCore.UPLC.CekValue.CekValue) (i : Nat) :
 #blaster [∀ (t : PlutusCore.UPLC.Term.BuiltinType) (cs : List PlutusCore.UPLC.Term.Const),
   argSize [.VCon (.ConstList t cs)] 0 = cs.length]
 #blaster [∀ (t : PlutusCore.UPLC.Term.BuiltinType) (cs : List PlutusCore.UPLC.Term.Const),
-  builtinCostsE .ListToArray [.VCon (.ConstList t cs)] = ⟨⟨1000 + 24838 * cs.length⟩, ⟨7 + cs.length⟩⟩]
+  builtinCostSelected .defaultFunSemanticsVariantE .ListToArray [.VCon (.ConstList t cs)] = ⟨⟨1000 + 24838 * cs.length⟩, ⟨7 + cs.length⟩⟩]
 #blaster [∀ ds : List PlutusCore.Data.Data,
-  builtinCostsE .ListToArray [.VCon (.ConstDataList ds)] = ⟨⟨1000 + 24838 * ds.length⟩, ⟨7 + ds.length⟩⟩]
+  builtinCostSelected .defaultFunSemanticsVariantE .ListToArray [.VCon (.ConstDataList ds)] = ⟨⟨1000 + 24838 * ds.length⟩, ⟨7 + ds.length⟩⟩]
 #blaster [∀ ps : List (PlutusCore.Data.Data × PlutusCore.Data.Data),
-  builtinCostsE .ListToArray [.VCon (.ConstPairDataList ps)] = ⟨⟨1000 + 24838 * ps.length⟩, ⟨7 + ps.length⟩⟩]
+  builtinCostSelected .defaultFunSemanticsVariantE .ListToArray [.VCon (.ConstPairDataList ps)] = ⟨⟨1000 + 24838 * ps.length⟩, ⟨7 + ps.length⟩⟩]

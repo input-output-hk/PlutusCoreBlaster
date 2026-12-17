@@ -302,91 +302,76 @@ def calculateStepCostr (costs : CekMachineCosts) (Sigma : State) : ExBudget :=
     | State.BudgetExhausted                 => ExBudget.zero
     | State.Halt _                          => ExBudget.zero
 
-/-- The cost of calling builtin `b` on `args` (last argument first).
+/-- The cost of calling builtin `b` on `args` (last argument first), with costing
+    functions `bcm`.
 
     A call with an argument that 1.64 cannot read costs nothing, e.g. one of the
     wrong type or, under variants D and E, one out of bounds: 1.64 reads the
     arguments before it costs the call (`builtinRuntimeFailure` with an empty
     cost, `Builtin/Meaning.hs`). `evaluateBuiltinFunction` then fails the step.
     A builtin that fails after reading its arguments is charged in full. -/
-def builtinCallCost (semVar : BuiltinSemanticsVariant) (b : BuiltinFun) (args : List CekValue) : ExBudget :=
-    if argumentsReadable semVar b args then builtinCostSelected semVar b args else ExBudget.zero
+def builtinCallCost (semVar : BuiltinSemanticsVariant) (bcm : BuiltinCostModel) (b : BuiltinFun) (args : List CekValue) : ExBudget :=
+  if argumentsReadable semVar b args
+    then builtinCost bcm semVar b args
+    else ExBudget.zero
 
-def getBuiltinCostIfExecuted (semVar : BuiltinSemanticsVariant) (Sigma : State) : ExBudget :=
-    match Sigma with
-    -- Check Return states that will call evalBuiltin with final argument.
-    -- Pass args in the same order evalBuiltin sees them (V :: Vs) — last-applied
-    -- first, matching what the cost-model formulas in CostModels.lean assume.
-    | State.Return (Frame.RightApplicationOfValue (CekValue.VBuiltin b Vs (a[_])) :: _) V =>
-        builtinCallCost semVar b (V :: Vs)
-    | State.Return (Frame.LeftApplicationToValue V :: _) (CekValue.VBuiltin b Vs (a[_])) =>
-        builtinCallCost semVar b (V :: Vs)
-    | State.Return (Frame.ForceFrame :: _) (CekValue.VBuiltin b Vs (a[_])) =>
-        builtinCallCost semVar b Vs
-    | _ => ExBudget.zero
+def getBuiltinCostIfExecuted (semVar : BuiltinSemanticsVariant) (bcm : BuiltinCostModel) (Sigma : State) : ExBudget :=
+  match Sigma with
+  -- Check Return states that will call evalBuiltin with final argument.
+  -- Pass args in the same order evalBuiltin sees them (V :: Vs) — last-applied
+  -- first, as `builtinArgSize` expects.
+  | .Return (Frame.RightApplicationOfValue (CekValue.VBuiltin b Vs (a[_])) :: _) V =>
+      builtinCallCost semVar bcm b (V :: Vs)
+  | .Return (Frame.LeftApplicationToValue V :: _) (CekValue.VBuiltin b Vs (a[_])) =>
+      builtinCallCost semVar bcm b (V :: Vs)
+  | .Return (Frame.ForceFrame :: _) (CekValue.VBuiltin b Vs (a[_])) =>
+      builtinCallCost semVar bcm b Vs
+  | _ => ExBudget.zero
 
-def stepWithBudget
-    (semanticsVariant : BuiltinSemanticsVariant)
-    (protocolVer : ProtocolVersion)
-    (costs : CekMachineCosts)
-    (Sigma : State)
-    (budget : ExBudget) : Option (State × ExBudget) :=
-    let stepCost := calculateStepCostr costs Sigma
-    let builtinCost := getBuiltinCostIfExecuted semanticsVariant Sigma
-    let totalCost := stepCost + builtinCost
-    if budget.canAfford totalCost then
-        some (step semanticsVariant protocolVer Sigma, budget - totalCost)
-    else
-        none
+def stepWithBudget (semanticsVariant : BuiltinSemanticsVariant) (protocolVer : ProtocolVersion) (costs : CostModel) (Sigma : State) (budget : ExBudget) : Option (State × ExBudget) :=
+  let stepCost    := calculateStepCostr costs.machineCosts Sigma
+  let builtinCost := getBuiltinCostIfExecuted semanticsVariant costs.builtinCosts Sigma
+  let totalCost   := stepCost + builtinCost
+  if budget.canAfford totalCost
+    then some (step semanticsVariant protocolVer Sigma, budget - totalCost)
+    else none
 
-def runStepsWithBudget
-    (semanticsVariant : BuiltinSemanticsVariant)
-    (protocolVer : ProtocolVersion)
-    (costs : CekMachineCosts)
-    (Sigma : State)
-    (budget : ExBudget)
-    (initialBudget : ExBudget) : EvaluationResult :=
-    match Sigma with
-    | State.Halt V  => EvaluationResult.Success V (initialBudget - budget)
-    | State.Error   => EvaluationResult.EvaluationError
-    | State.BudgetExhausted => EvaluationResult.BudgetExhausted ExBudget.zero
-    | _ =>
-        match stepWithBudget semanticsVariant protocolVer costs Sigma budget with
-        | none => EvaluationResult.BudgetExhausted budget
-        | some (newState, newBudget) => runStepsWithBudget semanticsVariant protocolVer costs newState newBudget initialBudget
-    termination_by budget.exBudgetCPU.unExCPU + budget.exBudgetMemory.unExMemory
-    decreasing_by
-        sorry
+def runStepsWithBudget (semanticsVariant : BuiltinSemanticsVariant) (protocolVer : ProtocolVersion) (costs : CostModel) (Sigma : State) (budget : ExBudget) (initialBudget : ExBudget) : EvaluationResult :=
+  match Sigma with
+  | .Halt V          => .Success V (initialBudget - budget)
+  | .Error           => .EvaluationError
+  | .BudgetExhausted => .BudgetExhausted .zero
+  | _ =>
+      match stepWithBudget semanticsVariant protocolVer costs Sigma budget with
+      | none                   => .BudgetExhausted budget
+      | some (state', budget') => runStepsWithBudget semanticsVariant protocolVer costs state' budget' initialBudget
+  termination_by budget.exBudgetCPU.unExCPU + budget.exBudgetMemory.unExMemory
+  decreasing_by
+      sorry
 
--- Map semantics variant to the corresponding CEK machine step costs.
--- See: https://github.com/IntersectMBO/plutus/blob/1.64.0.0/plutus-ledger-api/src/PlutusLedgerApi/MachineParameters.hs
---   PlutusV1/V2, PV 5–8   → VariantA (defaultCekMachineCostsA)
---   PlutusV1/V2, PV 9–10  → VariantB (defaultCekMachineCostsB, same step costs as C)
---   PlutusV1/V2, PV ≥ 11  → VariantD (defaultCekMachineCostsD, same step costs as C)
---   PlutusV3,    PV 9–10  → VariantC (defaultCekMachineCostsC)
---   PlutusV3,    PV ≥ 11  → VariantE (defaultCekMachineCostsE, same step costs as C)
-def semVarToCosts : BuiltinSemanticsVariant → CekMachineCosts
-  | .defaultFunSemanticsVariantA => defaultCekMachineCostsA
-  | .defaultFunSemanticsVariantB => defaultCekMachineCostsB
-  | .defaultFunSemanticsVariantC => defaultCekMachineCostsC
-  | .defaultFunSemanticsVariantD => defaultCekMachineCostsD
-  | .defaultFunSemanticsVariantE => defaultCekMachineCostsE
+/-- Runs program `p`, applied to `params`, under semantics variant `semVar` at protocol
+    version `protocolVer`, within `budget`, charging the costs of cost model `costs`. -/
+def cekExecuteProgramWithCostModel (p : Program) (semVar : BuiltinSemanticsVariant) (protocolVer : ProtocolVersion) (costs : CostModel) (params : List Term) (budget : ExBudget) : EvaluationResult :=
+  let ⟨_, body⟩ := p
+  let startup   := costs.machineCosts.startupCost -- Startup cost is charged once up front, matching the Plutus reference
+  if budget.canAfford startup
+    then runStepsWithBudget semVar protocolVer costs (initialState (applyParams body params)) (budget - startup) budget
+    else .BudgetExhausted budget
 
-def cekExecuteProgramWithBudget
-    (p : Program)
-    (plutusVer : PlutusVersion)
-    (protocolVer : ProtocolVersion)
-    (params : List Term)
-    (budget : ExBudget) : EvaluationResult :=
-    match p with
-    | Program.Program _ body =>
-        let semVar := PlutusVersion.toSemanticsVariant plutusVer protocolVer
-        let costs  := semVarToCosts semVar
-        -- Startup cost is charged once up front, matching the Plutus reference
-        if budget.canAfford costs.startupCost then
-            runStepsWithBudget semVar protocolVer costs (initialState (applyParams body params))
-                (budget - costs.startupCost) budget
-        else
-            EvaluationResult.BudgetExhausted budget
+/-- Runs program `p`, a script of `plutusVer`, applied to `params`, at protocol version
+    `protocolVer`, within `budget`, charging the default costs of its semantics variant
+    (`defaultCostModel`). The variant follows `MachineParameters.hs` in 1.64:
+
+    - PlutusV1/V2, PV 5–8: variant A
+    - PlutusV1/V2, PV 9–10: variant B
+    - PlutusV1/V2, PV ≥ 11: variant D
+    - PlutusV3, PV 9–10: variant C
+    - PlutusV3, PV ≥ 11: variant E
+
+    The ledger instead charges the costs of its cost model parameters
+    (`LedgerEvaluation.evaluateScriptRestricting`). -/
+def cekExecuteProgramWithBudget (p : Program) (plutusVer : PlutusVersion) (protocolVer : ProtocolVersion) (params : List Term) (budget : ExBudget) : EvaluationResult :=
+  let semVar := PlutusVersion.toSemanticsVariant plutusVer protocolVer
+  cekExecuteProgramWithCostModel p semVar protocolVer (defaultCostModel semVar) params budget
 
 end PlutusCore.UPLC.CekMachine
