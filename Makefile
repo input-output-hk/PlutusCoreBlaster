@@ -9,6 +9,13 @@ usage:
 	@echo "   - clean_plutus_core: Clean compiled lean files for PlutusCore formalization."
 	@echo "   - check_plutus_core: Same as build_plutus_core but also checks that each lean file"
 	@echo "                        in the PlutusCore formalization is considered during compilation."
+# Cost models
+	@echo " - Cost models"
+	@echo "   - gen_cost_models: (Re)generate PlutusCore/UPLC/CostModel/Defaults.lean from the"
+	@echo "                      JSON in PlutusCore/UPLC/CostModel/data/, and"
+	@echo "                      PlutusCore/UPLC/LedgerEvaluation/ParamName.lean from the"
+	@echo "                      ParamName.hs files of the Plutus checkout PLUTUS_ROOT"
+	@echo "                      (default: .plutus-conformance)."
 # Test suite
 	@echo " - Tests"
 	@echo "   - build_tests: Build Test suite."
@@ -48,6 +55,13 @@ clean_plutus_core:
 .PHONY: check_plutus_core
 check_plutus_core: clean_plutus_core
 	./scripts/check_lean_project_with_lemmas.sh PlutusCore
+
+# Path to the Plutus checkout whose plutus-ledger-api gives the cost model parameter names.
+PLUTUS_ROOT ?= .plutus-conformance
+
+.PHONY: gen_cost_models
+gen_cost_models:
+	lake env lean --run scripts/GenCostModels.lean $(PLUTUS_ROOT)
 
 .PHONY: build_tests
 build_tests:
