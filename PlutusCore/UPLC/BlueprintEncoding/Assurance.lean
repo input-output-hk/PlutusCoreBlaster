@@ -12,14 +12,21 @@ namespace PlutusCore.UPLC.BlueprintEncoding.Assurance
 open Lean Elab Command
 open PlutusCore.UPLC.BlueprintEncoding (elabBlueprintImport)
 open PlutusCore.UPLC.BlueprintEncoding.Internal
-  (getStr getOptStr openDecl parseCommand parseCommands withTempNamespace BlueprintValidator)
+  (getStr getOptStr openDecl parseCommand parseCommands withTempNamespace BlueprintValidator
+    checkingProtocolVersion parsePlutusVersion)
+open PlutusCore.Default (MajorProtocolVersion)
+open PlutusCore.UPLC.ScriptEncoding.Internal
+  (checkedScriptFromSingleCborHex ledgerCheckMessage ledgerChecksEnabled protocolVersionArg?)
 
 /-! ## Blueprint assurance checking
 
-`#verify_blueprint Ns "assurance.json" ["local-plutus.json"]` validates the
-bundled CIP meta-schema and cross-references, checks the blueprint digest and
-actual script hashes, imports generated types/wrappers, and runs Blaster on each
-available Lean/UAL proposition. Historical evidence is reported independently.
+`#verify_blueprint Ns "assurance.json" ["local-plutus.json"] [(protocolVersion := n)]`
+validates the bundled CIP meta-schema and cross-references, checks the blueprint digest
+and actual script hashes, imports generated types/wrappers, and runs Blaster on each
+available Lean/UAL proposition. Like `#import_blueprints`, it rejects a validator, or an
+applied validator, that the ledger would reject whatever its arguments, at protocol
+version `n`, or else at the checking context's, or else as `checkingProtocolVersion`
+picks. Functions are not ledger scripts and are not checked. Historical evidence is reported independently.
 Only def/abbrev fragments in a closed definitional syntax profile are accepted;
 each proposition gets its declared closure in an isolated elaboration environment.
 Tactics and elaborator programs are rejected before elaboration, including in the
@@ -469,7 +476,7 @@ def checkedArtifact (parent : String) (a : ArtifactRef) : IO (String × String) 
 The artifact's bytes determine its ledger hash; structural equality prevents a
 different script from being substituted merely by updating that hash. -/
 private def checkApplied (contextPath : String) (bp : Json) (id : String) (params : Json)
-    : CommandElabM String := do
+    (sem : String) (protocolVersion? : Option MajorProtocolVersion) : CommandElabM String := do
   let validators ← ofExcept (bp.getObjValAs? (Array Json) "validators")
   let some v := validators.find? (fun v => getOptStr v "id" == some id)
     | throwError "unknown applied validator"
@@ -497,7 +504,15 @@ private def checkApplied (contextPath : String) (bp : Json) (id : String) (param
   let code := Cryptograph.String.uint8ListToHex bytes.toList
   unless (← ofExcept (PlutusCore.UPLC.BlueprintEncoding.Internal.actualScriptHash version code)) == (← ofExcept (getStr params "appliedScriptHash")) do
     throwError "applied script hash mismatch"
-  let program ← ofExcept (PlutusCore.UPLC.ScriptEncoding.Internal.singleCborEncodedScriptFromHex? code)
+  -- The applied script is what goes on chain, so it gets the ledger's checks.
+  let program ← if ← ledgerChecksEnabled then do
+      let lang ← ofExcept (parsePlutusVersion version)
+      let pv ← ofExcept (checkingProtocolVersion lang (some sem) protocolVersion?)
+      match checkedScriptFromSingleCborHex lang pv code with
+      | .ok p                             => pure p
+      | .error (.decode (.malformed msg)) => throwError s!"applied script: {msg}"
+      | .error e                          => throwError (ledgerCheckMessage s!"applied script of '{id}'" lang pv e)
+    else ofExcept (PlutusCore.UPLC.ScriptEncoding.Internal.singleCborEncodedScriptFromHex? code)
   unless toExpr program == toExpr (PlutusCore.UPLC.Term.Program.Program uplcVersion term) do
     throwError "applied script is not the ordered application of the template"
   return code
@@ -543,8 +558,14 @@ private def validateCheckingEnvironment (expected : Json) : CommandElabM Unit :=
   unless expected == actual do
     throwError "checking environment does not match loaded modules, Lean, solver or options"
 
+/-- Reads the checking context of property `p`. Returns the selected targets, the
+    context's digest, its environment manifest, the applied validators' scripts, and the
+    protocol version of the ledger's checks: `protocolVersion?`, which the command was
+    given, or else the context's `execution.protocolVersion`. -/
 private def loadContext (assurancePath bpPath : String) (doc : Document) (p : Property)
-    : CommandElabM (List (String × String × BudgetInfo) × Option Digest × Json × List (String × String)) := do
+    (protocolVersion? : Option MajorProtocolVersion)
+    : CommandElabM (List (String × String × BudgetInfo) × Option Digest × Json × List (String × String) ×
+        Option MajorProtocolVersion) := do
   let some key := p.checkingContext | throwError "compiled-interface checking requires a checkingContext"
   let some artifact := doc.checkingContexts.lookup key | throwError "unknown checking context"
   let (path, content) ← liftM (checkedArtifact assurancePath artifact)
@@ -560,6 +581,15 @@ private def loadContext (assurancePath bpPath : String) (doc : Document) (p : Pr
   unless getOptStr b "kind" == some "cek-steps" do throwError "ledger units are unsupported"
   let steps ← ofExcept (b.getObjValAs? Nat "steps")
   let sem ← ofExcept (getStr execution "semanticsVariant")
+  let contextPv? ← match execution.getObjVal? "protocolVersion" with
+    | .ok pv => some <$> ofExcept (pv.getObjValAs? Nat "major")
+    | .error _ => pure none
+  let protocolVersion? ← match protocolVersion?, contextPv? with
+    | some given, some declared =>
+      unless given == declared do
+        throwError "protocol version {given} given, but the checking context runs at {declared}"
+      pure (some given)
+    | given, declared => pure (given <|> declared)
   let targets ← ofExcept (ctx.getObjValAs? (Array Json) "targets")
   let mut ids : List String := []
   let mut selections := []
@@ -595,7 +625,7 @@ private def loadContext (assurancePath bpPath : String) (doc : Document) (p : Pr
         let params ← ofExcept (t.getObjVal? "parameters")
         match getOptStr params "mode" with
         | some "universal" => pure ()
-        | some "applied" => applications := applications ++ [(id, ← checkApplied path bp id params)]
+        | some "applied" => applications := applications ++ [(id, ← checkApplied path bp id params sem protocolVersion?)]
         | _ => throwError "unsupported parameter mode"
         pure (id, purpose)
     if ids.contains id then throwError "duplicate checking target"
@@ -608,7 +638,7 @@ private def loadContext (assurancePath bpPath : String) (doc : Document) (p : Pr
   let envRef ← ofExcept (parseArtifact (← ofExcept (ctx.getObjVal? "environment")))
   let (_, envText) ← liftM (checkedArtifact path envRef)
   let manifest ← ofExcept (Json.parse envText)
-  return (selections, artifact.hash, manifest, applications)
+  return (selections, artifact.hash, manifest, applications, protocolVersion?)
 
 def assuranceOpenDecl : String :=
   openDecl ++ " PlutusCore.UPLC.Utils PlutusCore.UPLC.CekMachine \
@@ -820,13 +850,15 @@ private def checkSource (ns : Name) (validators : List BlueprintValidator)
         Blaster.Smt.Translate.main expr |>.run solver
     return result
 
-syntax (name := verify_blueprint) "#verify_blueprint" ident str (str)? : command
+syntax (name := verify_blueprint) "#verify_blueprint" ident str (str)?
+  (PlutusCore.UPLC.ScriptEncoding.Internal.protocolVersionArg)? : command
 
 @[command_elab verify_blueprint]
 unsafe def verifyBlueprintImpl : CommandElab := fun stx => do
   let some assurancePath := stx[2].isStrLit? | throwError "string literal expected"
   let overridePath := if stx[3].getNumArgs == 0 then none else stx[3][0].isStrLit?
   let ns := stx[1].getId
+  let protocolVersion? := protocolVersionArg? stx[4]
   let content ← liftM (IO.FS.readFile (System.FilePath.mk assurancePath))
   let doc ← match parseDocument content with
     | .ok d => pure d | .error e => throwError m!"Invalid assurance document: {e}"
@@ -863,7 +895,8 @@ unsafe def verifyBlueprintImpl : CommandElab := fun stx => do
     for arg in ← ofExcept (f.getObjValAs? (Array Json) "arguments") do
       discard <| ofExcept (PlutusCore.UPLC.BlueprintEncoding.Internal.parseFunctionWire arg doc.definitions)
     discard <| ofExcept (PlutusCore.UPLC.BlueprintEncoding.Internal.parseFunctionWire (← ofExcept (f.getObjVal? "result")) doc.definitions)
-  let blueprint ← if parsed.extended then pure parsed else elabBlueprintImport ns bpPath
+  let blueprint ← if parsed.extended then pure parsed
+    else elabBlueprintImport ns bpPath (protocolVersion? := protocolVersion?)
   let mut checkedEnvironments : List Json := []
   let mut checked := 0
   let mut skipped := 0
@@ -933,8 +966,9 @@ unsafe def verifyBlueprintImpl : CommandElab := fun stx => do
                 (v.arguments.getD #[]) v.budget then throwError m!"Property '{p.id}': {why}"
         let fragments ← match fragmentOrder doc.fragments [] f.uses with
           | .ok fs => pure fs | .error e => throwError m!"{e}"
-        let (selections, applications) ← if blueprint.extended then do
-          let (selected, hash, manifest, applications) ← loadContext assurancePath bpPath doc p
+        let (selections, applications, contextPv?) ← if blueprint.extended then do
+          let (selected, hash, manifest, applications, contextPv?) ←
+            loadContext assurancePath bpPath doc p protocolVersion?
           if !checkedEnvironments.contains manifest then
             validateCheckingEnvironment manifest
             checkedEnvironments := manifest :: checkedEnvironments
@@ -942,13 +976,14 @@ unsafe def verifyBlueprintImpl : CommandElab := fun stx => do
             if let some h := ev.checkingContextHash then
               unless (toJson h.alg, toJson h.digest) == ((toJson (hash.get!).alg), (toJson (hash.get!).digest)) do
                 logWarning m!"Property '{p.id}': historical evidence is stale (checking context changed)"
-          pure (selected, applications)
-        else pure ([], [])
+          pure (selected, applications, contextPv?)
+        else pure ([], [], protocolVersion?)
         let savedEnv ← getEnv
         let previousErrors := (← get).messages.toList.countP (fun m => m.severity == .error)
         let result ← try
           let scopedBound ← if blueprint.extended then do
-            let imported ← elabBlueprintImport ns bpPath (selections.filter (fun (_, purpose, _) => purpose != "function")) applications
+            let imported ← elabBlueprintImport ns bpPath (selections.filter (fun (_, purpose, _) => purpose != "function"))
+              applications contextPv?
             for (id, purpose, budget) in selections do
               if purpose == "function" then
                 let some f := doc.functions.lookup id | throwError "unknown function"

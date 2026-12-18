@@ -7,6 +7,9 @@ namespace Tests.Conformance.Generated.Builtin.Semantics.Blake2b_256.Blake2b_256_
 
 open Tests.Conformance
 
+-- 1.64's conformance runner makes none of the ledger's checks.
+set_option plutusCore.ledgerChecks false
+
 /-- info: Successfully decoded textual '.plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/semantics/blake2b_256/blake2b_256-length-200/blake2b_256-length-200.uplc' -/
 #guard_msgs in
 #import_uplc builtin_semantics_blake2b_256_blake2b_256_length_200 PlutusV3 textual ".plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/semantics/blake2b_256/blake2b_256-length-200/blake2b_256-length-200.uplc"

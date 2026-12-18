@@ -1,0 +1,18 @@
+{
+  "$schema": "https://cips.cardano.org/cips/cipXXXX/schemas/assurance.json",
+  "preamble": {
+    "title": "Issue 108",
+    "authors": ["PlutusCoreBlaster test suite"],
+    "created": "2026-12-15"
+  },
+  "blueprint": {
+    "uri": "blueprint.json"
+  },
+  "properties": [
+    {
+      "id": "imports",
+      "scope": { "validators": ["unit"] },
+      "statement": { "text": "The validator is imported." }
+    }
+  ]
+}

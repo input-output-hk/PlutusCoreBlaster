@@ -7,6 +7,9 @@ namespace Tests.Conformance.Generated.Builtin.Semantics.AppendByteString.AppendB
 
 open Tests.Conformance
 
+-- 1.64's conformance runner makes none of the ledger's checks.
+set_option plutusCore.ledgerChecks false
+
 /-- info: Successfully decoded textual '.plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/semantics/appendByteString/appendByteString-01/appendByteString-01.uplc' -/
 #guard_msgs in
 #import_uplc builtin_semantics_appendByteString_appendByteString_01 PlutusV3 textual ".plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/semantics/appendByteString/appendByteString-01/appendByteString-01.uplc"

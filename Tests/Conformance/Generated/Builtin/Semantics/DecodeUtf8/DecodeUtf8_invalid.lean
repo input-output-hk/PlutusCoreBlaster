@@ -7,6 +7,9 @@ namespace Tests.Conformance.Generated.Builtin.Semantics.DecodeUtf8.DecodeUtf8_in
 
 open Tests.Conformance
 
+-- 1.64's conformance runner makes none of the ledger's checks.
+set_option plutusCore.ledgerChecks false
+
 /-- info: Successfully decoded textual '.plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/semantics/decodeUtf8/decodeUtf8-invalid/decodeUtf8-invalid.uplc' -/
 #guard_msgs in
 #import_uplc builtin_semantics_decodeUtf8_decodeUtf8_invalid PlutusV3 textual ".plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/semantics/decodeUtf8/decodeUtf8-invalid/decodeUtf8-invalid.uplc"

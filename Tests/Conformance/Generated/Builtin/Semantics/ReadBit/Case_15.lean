@@ -7,6 +7,9 @@ namespace Tests.Conformance.Generated.Builtin.Semantics.ReadBit.Case_15
 
 open Tests.Conformance
 
+-- 1.64's conformance runner makes none of the ledger's checks.
+set_option plutusCore.ledgerChecks false
+
 /-- info: Successfully decoded textual '.plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/semantics/readBit/case-15/case-15.uplc' -/
 #guard_msgs in
 #import_uplc builtin_semantics_readBit_case_15 PlutusV3 textual ".plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/semantics/readBit/case-15/case-15.uplc"

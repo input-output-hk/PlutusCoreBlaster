@@ -13,7 +13,7 @@ The program is then run on no arguments (`[]`). This form used to fail with
 
 /-- A closed program: the constant 42, which the machine evaluates in exactly two steps. -/
 def preProcessTestScript : PlutusScript :=
-  { lang := .PlutusV3
+  { lang := .plutusV3
     script := PlutusCore.UPLC.Term.Program.Program (PlutusCore.UPLC.Term.Version.Version 1 1 0)
       (PlutusCore.UPLC.Term.Term.Const (PlutusCore.UPLC.Term.Const.Integer 42)) }
 

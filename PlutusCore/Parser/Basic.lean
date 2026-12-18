@@ -12,6 +12,9 @@ namespace Internal
 structure ParseState where
   input : String
   pos   : String.Pos
+  /-- For a UPLC term parser that accepts free variables, the names it has met that no
+      binder binds, in the order it met them; `none` if it does not accept them. -/
+  freeNames : Option (Array String) := none
   deriving Repr
 
 /-- A parse error: a human-readable message and the position where it occurred. -/
@@ -220,9 +223,10 @@ def signedInt : Parser Int := do
 -- ---------------------------------------------------------------------------
 
 /-- Run `p` on the full string `input`, requiring all input is consumed
-    (modulo trailing whitespace and comments). -/
-def run (p : Parser α) (input : String) : Except ParseError α :=
-  let init : ParseState := { input, pos := 0 }
+    (modulo trailing whitespace and comments). `freeNames` starts `ParseState.freeNames`. -/
+def run (p : Parser α) (input : String) (freeNames : Option (Array String) := none) :
+    Except ParseError α :=
+  let init : ParseState := { input, pos := 0, freeNames }
   match p init with
   | .error e => .error e
   | .ok (a, s') =>

@@ -1,0 +1,15 @@
+{
+  "preamble": {
+    "title": "Issue 108",
+    "description": "A PlutusV2 validator in Plutus Core 1.1.0, which PlutusV2 has only from protocol version 11.",
+    "version": "1.0.0",
+    "plutusVersion": "v2"
+  },
+  "validators": [
+    {
+      "title": "unit",
+      "redeemer": { "schema": {} },
+      "compiledCode": "450101002499"
+    }
+  ]
+}

@@ -7,6 +7,9 @@ namespace Tests.Conformance.Generated.Builtin.Semantics.ByteStringToInteger.Litt
 
 open Tests.Conformance
 
+-- 1.64's conformance runner makes none of the ledger's checks.
+set_option plutusCore.ledgerChecks false
+
 /-- info: Successfully decoded textual '.plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/semantics/byteStringToInteger/little-endian/all-zeros/all-zeros.uplc' -/
 #guard_msgs in
 #import_uplc builtin_semantics_byteStringToInteger_little_endian_all_zeros PlutusV3 textual ".plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/semantics/byteStringToInteger/little-endian/all-zeros/all-zeros.uplc"

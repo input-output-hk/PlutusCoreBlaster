@@ -596,11 +596,23 @@ def parseCon : Parser Const := do
 -- Term parser
 -- ---------------------------------------------------------------------------
 
+/-- The position of `name` among the free names the parse has met, which gets `name` if
+    it is new; or a parse error if the parse accepts no free variables
+    (`ParseState.freeNames`). -/
+private def freeNameIndex (name : String) : Parser Nat := fun s =>
+  match s.freeNames with
+  | none       => .error { message := s!"unbound variable {name}", pos := s.pos }
+  | some names =>
+    match names.findIdx? (· == name) with
+    | some j => .ok (j, s)
+    | none   => .ok (names.size, { s with freeNames := some (names.push name) })
+
 mutual
   /-- Parse a UPLC `Term`.
       `ctx` is the stack of binder names in scope, innermost first; variable
       names are resolved to de Bruijn indices against it at parse time. An
-      unbound name will trigger a parse error.
+      unbound name will trigger a parse error, unless the parse accepts free
+      variables (see `parseVar`).
   -/
   -- Dispatch on the first non-whitespace character to avoid peek lookup issues.
   partial def parseTerm (v : Version) (ctx : List String) : Parser Term := fun s =>
@@ -651,12 +663,16 @@ mutual
       | "error"   => return .Error
       | other     => fail s!"unknown term keyword '{other}'"
 
-  /-- A bare identifier is a variable, resolved to its de Bruijn index. -/
+  /-- A bare identifier is a variable, resolved to its de Bruijn index. A name that no
+      binder in scope binds is a parse error, unless the parse accepts free variables:
+      then the `j`-th distinct such name gets index `ctx.length + j`, as if the program
+      were under one more binder for each, the first one met innermost. -/
   partial def parseVar (ctx : List String) : Parser Term := do
     let name ← varName
-    let idx := ctx.idxOf name
-    if idx == ctx.length then fail "unbound variable {name}"
-    else return .Var idx
+    let idx  := ctx.idxOf name
+    if idx < ctx.length
+      then return .Var idx
+      else return .Var (ctx.length + (← freeNameIndex name))
 
 end
 
@@ -693,9 +709,12 @@ def termFromString (v : Version) (s : String) : Except String Term :=
 def termFromString? (v : Version) (s : String) : Option Term :=
   runOption (parseTerm v []) s
 
-/-- Parse a UPLC `Program` from a string, with a human-readable error on failure. -/
-def programFromString (s : String) : Except String Program :=
-  match run parseProgram s with
+/-- Parse a UPLC `Program` from a string, with a human-readable error on failure. With
+    `allowFreeVariables`, a name that no binder binds is a free variable (see `parseVar`)
+    rather than an error, as in 1.64's parser, which leaves free variables to the
+    conversion to de Bruijn indices. -/
+def programFromString (s : String) (allowFreeVariables : Bool := false) : Except String Program :=
+  match run parseProgram s (if allowFreeVariables then some #[] else none) with
   | .ok p    => .ok p
   | .error e => .error s!"parse error at byte {e.pos.byteIdx}: {e.message}"
 

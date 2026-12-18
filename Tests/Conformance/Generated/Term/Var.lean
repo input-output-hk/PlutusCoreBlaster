@@ -7,8 +7,15 @@ namespace Tests.Conformance.Generated.Term.Var
 
 open Tests.Conformance
 
-/-- error: Parsing error -/
+-- 1.64's conformance runner makes none of the ledger's checks.
+set_option plutusCore.ledgerChecks false
+
+/-- info: Successfully decoded textual '.plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/term/var/var.uplc' -/
 #guard_msgs in
-#conformance_import_uplc term_var ".plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/term/var/var.uplc"
+#import_uplc term_var PlutusV3 textual ".plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/term/var/var.uplc"
+
+/-- info: true -/
+#guard_msgs in
+#eval programEvalsToError term_var
 
 end Tests.Conformance.Generated.Term.Var

@@ -37,7 +37,7 @@ open PlutusCore.IsData (IsData)
 #guard_msgs in
 #check HelloWorld.hello_world_hello_world
 
-/-- info: PlutusCore.UPLC.PlutusScript.PlutusLanguage.PlutusV2 -/
+/-- info: Default.Internal.PlutusVersion.plutusV2 -/
 #guard_msgs in
 #eval HelloWorld.hello_world_hello_world.lang
 
@@ -79,7 +79,7 @@ open PlutusCore.IsData (IsData)
 #guard_msgs in
 #check TipjarV2.tipjar_tipjar
 
-/-- info: PlutusCore.UPLC.PlutusScript.PlutusLanguage.PlutusV2 -/
+/-- info: Default.Internal.PlutusVersion.plutusV2 -/
 #guard_msgs in
 #eval TipjarV2.tipjar_tipjar.lang
 
@@ -132,7 +132,7 @@ open PlutusCore.IsData (IsData)
 #guard_msgs in
 #check MultisigTreasury.treasury_treasury
 
-/-- info: PlutusCore.UPLC.PlutusScript.PlutusLanguage.PlutusV2 -/
+/-- info: Default.Internal.PlutusVersion.plutusV2 -/
 #guard_msgs in
 #eval MultisigTreasury.multisig_multisig.lang
 

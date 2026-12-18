@@ -7,6 +7,9 @@ namespace Tests.Conformance.Generated.Term.App.App_2
 
 open Tests.Conformance
 
+-- 1.64's conformance runner makes none of the ledger's checks.
+set_option plutusCore.ledgerChecks false
+
 /-- info: Successfully decoded textual '.plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/term/app/app-2/app-2.uplc' -/
 #guard_msgs in
 #import_uplc term_app_app_2 PlutusV3 textual ".plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/term/app/app-2/app-2.uplc"

@@ -7,6 +7,9 @@ namespace Tests.Conformance.Generated.Example.ApplyAdd1
 
 open Tests.Conformance
 
+-- 1.64's conformance runner makes none of the ledger's checks.
+set_option plutusCore.ledgerChecks false
+
 /-- info: Successfully decoded textual '.plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/example/ApplyAdd1/ApplyAdd1.uplc' -/
 #guard_msgs in
 #import_uplc example_ApplyAdd1 PlutusV3 textual ".plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/example/ApplyAdd1/ApplyAdd1.uplc"

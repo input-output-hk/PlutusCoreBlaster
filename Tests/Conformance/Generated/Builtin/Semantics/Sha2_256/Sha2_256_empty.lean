@@ -7,6 +7,9 @@ namespace Tests.Conformance.Generated.Builtin.Semantics.Sha2_256.Sha2_256_empty
 
 open Tests.Conformance
 
+-- 1.64's conformance runner makes none of the ledger's checks.
+set_option plutusCore.ledgerChecks false
+
 /-- info: Successfully decoded textual '.plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/semantics/sha2_256/sha2_256-empty/sha2_256-empty.uplc' -/
 #guard_msgs in
 #import_uplc builtin_semantics_sha2_256_sha2_256_empty PlutusV3 textual ".plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/semantics/sha2_256/sha2_256-empty/sha2_256-empty.uplc"

@@ -7,6 +7,9 @@ namespace Tests.Conformance.Generated.Builtin.Semantics.ModInteger.ModInteger_ze
 
 open Tests.Conformance
 
+-- 1.64's conformance runner makes none of the ledger's checks.
+set_option plutusCore.ledgerChecks false
+
 /-- info: Successfully decoded textual '.plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/semantics/modInteger/modInteger-zero/modInteger-zero.uplc' -/
 #guard_msgs in
 #import_uplc builtin_semantics_modInteger_modInteger_zero PlutusV3 textual ".plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/semantics/modInteger/modInteger-zero/modInteger-zero.uplc"

@@ -7,6 +7,9 @@ namespace Tests.Conformance.Generated.Term.ArgExpected
 
 open Tests.Conformance
 
+-- 1.64's conformance runner makes none of the ledger's checks.
+set_option plutusCore.ledgerChecks false
+
 /-- info: Successfully decoded textual '.plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/term/argExpected/argExpected.uplc' -/
 #guard_msgs in
 #import_uplc term_argExpected PlutusV3 textual ".plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/term/argExpected/argExpected.uplc"

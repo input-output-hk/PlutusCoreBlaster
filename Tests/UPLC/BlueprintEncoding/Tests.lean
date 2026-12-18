@@ -30,11 +30,11 @@ open PlutusCore.IsData (IsData)
 
 -- The decoded scripts must carry the language from the preamble (v3 → PlutusV3).
 
-/-- info: PlutusCore.UPLC.PlutusScript.PlutusLanguage.PlutusV3 -/
+/-- info: Default.Internal.PlutusVersion.plutusV3 -/
 #guard_msgs in
 #eval Acme.Acme_Validator__1.lang
 
-/-- info: PlutusCore.UPLC.PlutusScript.PlutusLanguage.PlutusV3 -/
+/-- info: Default.Internal.PlutusVersion.plutusV3 -/
 #guard_msgs in
 #eval Acme.Acme_Validator__2.lang
 
@@ -126,7 +126,7 @@ open PlutusCore.IsData (IsData)
 #eval Placeholder.placeholder_placeholder_spend_hash
 
 -- Language is PlutusV3 (from preamble.plutusVersion = "v3").
-/-- info: PlutusCore.UPLC.PlutusScript.PlutusLanguage.PlutusV3 -/
+/-- info: Default.Internal.PlutusVersion.plutusV3 -/
 #guard_msgs in
 #eval Placeholder.placeholder_placeholder_mint.lang
 

@@ -71,7 +71,7 @@ Heartbeats are not reported: the Blaster optimizer resets the counter while it r
 
 | suite | cases | what |
 | --- | --- | --- |
-| `conformance` | 844 | Every program the conformance tests under `Tests/Conformance/Generated` import (`#import_uplc`, not the `…_expected` one). This is 662 expected successes and 182 expected evaluation failures. Parse-error tests import nothing and are skipped, and so are the categories the suite was generated without (`--exclude-not-implemented`). Run with no inputs and `--max-steps` (default 100000). |
+| `conformance` | 944 | Every program the conformance tests under `Tests/Conformance/Generated` import (`#import_uplc`, not the `…_expected` one). This is 724 expected successes and 220 expected evaluation failures. They are imported as the tests import them, without the ledger's checks (`plutusCore.ledgerChecks`). Parse-error tests import nothing and are skipped, and so are the categories the suite was generated without (`--exclude-not-implemented`). Run with no inputs and `--max-steps` (default 100000). |
 | `repo` | 25 | `repoScripts` in `PrepUplc/Driver/Cases.lean`, run with no inputs, plus 6 concrete calls such as `saturate(100)`. |
 | `symbolic` | 16 | The 13 validators and functions among `repoScripts`, applied to free `Data` or `Integer` arguments (`PrepUplc/Inputs.lean`), once per `--symbolic-steps` budget (default 2000), and also at the step budget of the proof a function comes from. |
 

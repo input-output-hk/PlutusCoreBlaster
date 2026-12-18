@@ -33,6 +33,19 @@ deriving DecidableEq, Repr
 instance : Inhabited PlutusVersion where
   default := .plutusV3
 
+instance : Lean.ToExpr PlutusVersion where
+  toExpr
+    | .plutusV1 => Lean.mkConst ``PlutusVersion.plutusV1
+    | .plutusV2 => Lean.mkConst ``PlutusVersion.plutusV2
+    | .plutusV3 => Lean.mkConst ``PlutusVersion.plutusV3
+  toTypeExpr := Lean.mkConst ``PlutusVersion
+
+/-- The name of a ledger language: `PlutusV1`, `PlutusV2` or `PlutusV3`. -/
+def PlutusVersion.name : PlutusVersion → String
+  | .plutusV1 => "PlutusV1"
+  | .plutusV2 => "PlutusV2"
+  | .plutusV3 => "PlutusV3"
+
 /-- Models protocol versions. The ledger picks the builtin semantics variant,
     and whether `case` may dispatch on a non-`constr` scrutinee (an
     `Integer`/`Bool`/`List`/`Pair` value, as opposed to a `constr` value), from
@@ -97,6 +110,7 @@ end Internal
 export Internal
   (
     PlutusVersion
+    PlutusVersion.name
     ProtocolVersion
     BuiltinSemanticsVariant
     PlutusVersion.toSemanticsVariant

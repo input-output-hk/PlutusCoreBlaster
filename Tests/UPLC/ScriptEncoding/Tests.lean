@@ -73,7 +73,7 @@ def test11 := doubleCborEncodedScriptFromHexM "494801000022212001011"
 #guard_msgs in
 #import_uplc tmp PlutusV2 flat "Tests/UPLC/ScriptEncoding/TestsFlat/testUplc.flat"
 
-/-- error: Decoding error in 'Tests/UPLC/ScriptEncoding/TestsFlat/testUplc.flat': Could not hexdecode input!. Did you mean 'flat'?-/
+/-- error: Decoding error in 'Tests/UPLC/ScriptEncoding/TestsFlat/testUplc.flat': expected hexadecimal digits. Did you mean 'flat'?-/
 #guard_msgs in
 #import_uplc tmp2 PlutusV2 single_cbor_hex "Tests/UPLC/ScriptEncoding/TestsFlat/testUplc.flat"
 

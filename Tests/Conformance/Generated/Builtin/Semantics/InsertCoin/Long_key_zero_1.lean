@@ -7,6 +7,9 @@ namespace Tests.Conformance.Generated.Builtin.Semantics.InsertCoin.Long_key_zero
 
 open Tests.Conformance
 
+-- 1.64's conformance runner makes none of the ledger's checks.
+set_option plutusCore.ledgerChecks false
+
 /-- info: Successfully decoded textual '.plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/semantics/insertCoin/long-key-zero-1/long-key-zero-1.uplc' -/
 #guard_msgs in
 #import_uplc builtin_semantics_insertCoin_long_key_zero_1 PlutusV3 textual ".plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/semantics/insertCoin/long-key-zero-1/long-key-zero-1.uplc"

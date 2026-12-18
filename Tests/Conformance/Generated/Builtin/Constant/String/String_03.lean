@@ -7,6 +7,9 @@ namespace Tests.Conformance.Generated.Builtin.Constant.String.String_03
 
 open Tests.Conformance
 
+-- 1.64's conformance runner makes none of the ledger's checks.
+set_option plutusCore.ledgerChecks false
+
 /-- info: Successfully decoded textual '.plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/constant/string/string-03/string-03.uplc' -/
 #guard_msgs in
 #import_uplc builtin_constant_string_string_03 PlutusV3 textual ".plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/constant/string/string-03/string-03.uplc"

@@ -1,24 +1,18 @@
+import PlutusCore.Default.Basic
 import PlutusCore.UPLC.Term
 
 namespace PlutusCore.UPLC.PlutusScript
+open PlutusCore.Default (PlutusVersion)
 open Term (Program)
-
-/-- The Plutus ledger language
-    NOTE: This is different from `UPLC.Version`
--/
-inductive PlutusLanguage
-  | PlutusV1 : PlutusLanguage
-  | PlutusV2 : PlutusLanguage
-  | PlutusV3 : PlutusLanguage
-deriving Repr
 
 /-- Plutus script envelope type
     NOTE: This structure can be extended to also include the script hash which can correspond
     to the applied/unapplied script hash.
 -/
 structure PlutusScript where
-  /-- Plutus ledger language considered for the import UPLC program -/
-  lang : PlutusLanguage
+  /-- The ledger language of the imported UPLC program. This is not its Plutus Core
+      version, which is part of `script`. -/
+  lang : PlutusVersion
   /-- uplc program -/
   script : Program
 deriving Repr

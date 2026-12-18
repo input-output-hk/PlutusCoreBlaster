@@ -275,6 +275,11 @@ instance : Repr Version where
   reprPrec v _ :=
     "Version " ++ repr v.1 ++ "." ++ repr v.2 ++ "." ++ repr v.3
 
+/-- A version as programs write it: `1.1.0`. -/
+instance : ToString Version where
+  toString
+    | .Version major minor patch => s!"{major}.{minor}.{patch}"
+
 inductive Program
   | Program : Version → Term → Program
 deriving Repr

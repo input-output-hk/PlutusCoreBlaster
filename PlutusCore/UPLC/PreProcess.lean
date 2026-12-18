@@ -78,7 +78,7 @@ def preprocessImp : CommandElab := fun stx => do
       let ctor : Constructor := {
          name := structCtor,
          type :=
-           mkForall `lang .default (mkConst ``PlutusLanguage) $
+           mkForall `lang .default (mkConst ``PlutusCore.Default.Internal.PlutusVersion) $
            mkForall `prop .default t $
            mkForall `exec .default t $
            mkConst structName

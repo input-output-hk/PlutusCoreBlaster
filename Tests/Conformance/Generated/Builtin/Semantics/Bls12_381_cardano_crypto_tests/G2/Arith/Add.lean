@@ -7,6 +7,9 @@ namespace Tests.Conformance.Generated.Builtin.Semantics.Bls12_381_cardano_crypto
 
 open Tests.Conformance
 
+-- 1.64's conformance runner makes none of the ledger's checks.
+set_option plutusCore.ledgerChecks false
+
 /-- info: Successfully decoded textual '.plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/semantics/bls12_381-cardano-crypto-tests/G2/arith/add/add.uplc' -/
 #guard_msgs in
 #import_uplc builtin_semantics_bls12_381_cardano_crypto_tests_G2_arith_add PlutusV3 textual ".plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/semantics/bls12_381-cardano-crypto-tests/G2/arith/add/add.uplc"

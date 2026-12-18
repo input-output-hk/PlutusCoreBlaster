@@ -7,6 +7,9 @@ namespace Tests.Conformance.Generated.Builtin.Constant.Value.Empty_tokens
 
 open Tests.Conformance
 
+-- 1.64's conformance runner makes none of the ledger's checks.
+set_option plutusCore.ledgerChecks false
+
 /-- info: Successfully decoded textual '.plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/constant/value/empty-tokens/empty-tokens.uplc' -/
 #guard_msgs in
 #import_uplc builtin_constant_value_empty_tokens PlutusV3 textual ".plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/constant/value/empty-tokens/empty-tokens.uplc"
