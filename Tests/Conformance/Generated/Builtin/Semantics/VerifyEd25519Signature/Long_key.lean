@@ -7,6 +7,9 @@ namespace Tests.Conformance.Generated.Builtin.Semantics.VerifyEd25519Signature.L
 
 open Tests.Conformance
 
+-- 1.64's conformance runner makes none of the ledger's checks.
+set_option plutusCore.ledgerChecks false
+
 /-- info: Successfully decoded textual '.plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/semantics/verifyEd25519Signature/long-key/long-key.uplc' -/
 #guard_msgs in
 #import_uplc builtin_semantics_verifyEd25519Signature_long_key PlutusV3 textual ".plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/semantics/verifyEd25519Signature/long-key/long-key.uplc"

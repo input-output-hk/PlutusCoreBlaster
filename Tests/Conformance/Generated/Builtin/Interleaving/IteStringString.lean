@@ -7,6 +7,9 @@ namespace Tests.Conformance.Generated.Builtin.Interleaving.IteStringString
 
 open Tests.Conformance
 
+-- 1.64's conformance runner makes none of the ledger's checks.
+set_option plutusCore.ledgerChecks false
+
 /-- info: Successfully decoded textual '.plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/interleaving/iteStringString/iteStringString.uplc' -/
 #guard_msgs in
 #import_uplc builtin_interleaving_iteStringString PlutusV3 textual ".plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/interleaving/iteStringString/iteStringString.uplc"

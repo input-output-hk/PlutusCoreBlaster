@@ -7,6 +7,9 @@ namespace Tests.Conformance.Generated.Builtin.Semantics.Bls12_381_G1_multiScalar
 
 open Tests.Conformance
 
+-- 1.64's conformance runner makes none of the ledger's checks.
+set_option plutusCore.ledgerChecks false
+
 /-- info: Successfully decoded textual '.plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/semantics/bls12_381_G1_multiScalarMul/multiScalarMul-03b/multiScalarMul-03b.uplc' -/
 #guard_msgs in
 #import_uplc builtin_semantics_bls12_381_G1_multiScalarMul_multiScalarMul_03b PlutusV3 textual ".plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/semantics/bls12_381_G1_multiScalarMul/multiScalarMul-03b/multiScalarMul-03b.uplc"

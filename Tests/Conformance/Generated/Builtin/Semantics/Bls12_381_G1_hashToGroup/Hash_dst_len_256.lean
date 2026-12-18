@@ -7,6 +7,9 @@ namespace Tests.Conformance.Generated.Builtin.Semantics.Bls12_381_G1_hashToGroup
 
 open Tests.Conformance
 
+-- 1.64's conformance runner makes none of the ledger's checks.
+set_option plutusCore.ledgerChecks false
+
 /-- info: Successfully decoded textual '.plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/semantics/bls12_381_G1_hashToGroup/hash-dst-len-256/hash-dst-len-256.uplc' -/
 #guard_msgs in
 #import_uplc builtin_semantics_bls12_381_G1_hashToGroup_hash_dst_len_256 PlutusV3 textual ".plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/semantics/bls12_381_G1_hashToGroup/hash-dst-len-256/hash-dst-len-256.uplc"

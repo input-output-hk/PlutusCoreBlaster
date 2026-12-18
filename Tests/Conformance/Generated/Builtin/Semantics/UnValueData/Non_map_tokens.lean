@@ -7,6 +7,9 @@ namespace Tests.Conformance.Generated.Builtin.Semantics.UnValueData.Non_map_toke
 
 open Tests.Conformance
 
+-- 1.64's conformance runner makes none of the ledger's checks.
+set_option plutusCore.ledgerChecks false
+
 /-- info: Successfully decoded textual '.plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/semantics/unValueData/non-map-tokens/non-map-tokens.uplc' -/
 #guard_msgs in
 #import_uplc builtin_semantics_unValueData_non_map_tokens PlutusV3 textual ".plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/semantics/unValueData/non-map-tokens/non-map-tokens.uplc"

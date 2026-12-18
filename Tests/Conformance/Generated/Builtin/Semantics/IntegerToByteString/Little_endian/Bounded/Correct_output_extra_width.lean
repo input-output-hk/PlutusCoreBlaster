@@ -7,6 +7,9 @@ namespace Tests.Conformance.Generated.Builtin.Semantics.IntegerToByteString.Litt
 
 open Tests.Conformance
 
+-- 1.64's conformance runner makes none of the ledger's checks.
+set_option plutusCore.ledgerChecks false
+
 /-- info: Successfully decoded textual '.plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/semantics/integerToByteString/little-endian/bounded/correct-output-extra-width/correct-output-extra-width.uplc' -/
 #guard_msgs in
 #import_uplc builtin_semantics_integerToByteString_little_endian_bounded_correct_output_extra_width PlutusV3 textual ".plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/semantics/integerToByteString/little-endian/bounded/correct-output-extra-width/correct-output-extra-width.uplc"

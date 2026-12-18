@@ -166,14 +166,17 @@ def unsupportedImport? (lang format : String) : Option String :=
   else if !importFormats.contains format then some s!"unknown format '{format}'"
   else none
 
-/-- The case of a generated conformance test importing the program `path`. -/
+/-- The case of a generated conformance test importing the program `path`. The program is
+    imported as the test imports it: without the ledger's checks, which the conformance
+    tests do not make. -/
 def conformanceCase (maxSteps : Nat) (content lang format path : String) : BenchCase :=
   let id       := "conformance/" ++ conformanceId path
   let expected :=
     if containsStr content "programsEvalEquiv" then "success"
     else if containsStr content "programEvalsToError" then "evaluation_failure"
     else ""
-  let command  := s!"#bench_prep_uplc_file {id.quote} {lang} {format} {path.quote} {maxSteps}"
+  let command  := s!"set_option plutusCore.ledgerChecks false in\n\
+    #bench_prep_uplc_file {id.quote} {lang} {format} {path.quote} {maxSteps}"
   mkCase id .conformance #[harnessModule] command (expected := expected)
 
 /-- The case of a generated conformance test, and the path of its program, if it imports one,

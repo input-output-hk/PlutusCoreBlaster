@@ -7,6 +7,9 @@ namespace Tests.Conformance.Generated.Builtin.Constant.Bls12_381.G1.On_curve_bit
 
 open Tests.Conformance
 
+-- 1.64's conformance runner makes none of the ledger's checks.
+set_option plutusCore.ledgerChecks false
+
 /-- info: Successfully decoded textual '.plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/constant/bls12-381/G1/on-curve-bit3-set/on-curve-bit3-set.uplc' -/
 #guard_msgs in
 #import_uplc builtin_constant_bls12_381_G1_on_curve_bit3_set PlutusV3 textual ".plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/constant/bls12-381/G1/on-curve-bit3-set/on-curve-bit3-set.uplc"

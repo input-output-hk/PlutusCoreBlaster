@@ -17,9 +17,12 @@ import PlutusCore.UPLC.BlueprintEncoding.Assurance
 -- `set_option plutusCore.ledgerChecks false` turns the checks off.
 --
 -- The fixtures in `Issue108/` are what 1.64's `uplc convert` writes for the `.uplc`
--- programs next to them, except the free-variable ones, which no textual program can
--- give: `free-var.flat_hex` is `(program 1.1.0 (lam ctx (var 2)))` in de Bruijn indices
--- from 1, which 1.64's `uplc convert --if flat` reads and reports as `FreeIndex 2`.
+-- programs next to them, except the free-variable ones, which 1.64's `uplc convert`
+-- refuses to write: `free-var.flat_hex` is `(program 1.1.0 (lam ctx (var 2)))` in de Bruijn
+-- indices from 1, which 1.64's `uplc convert --if flat` reads and reports as
+-- `FreeIndex 2`, and `free-var.uplc` is the same program with a name for the variable. The
+-- `big-constr` programs, whose `constr`s have 1,025 `(con unit ())` fields, are
+-- described where they are used rather than written out.
 namespace Tests.Issue108
 
 open Lean Elab Command
@@ -200,6 +203,22 @@ set_option plutusCore.ledgerChecks false in
 #import_uplc freeVarUnchecked PlutusV3 flat_hex "Tests/Issues/Issue108/free-var.flat_hex"
 
 #guard freeVarUnchecked.script matches .Program (.Version 1 1 0) (.Lam (.Var 1))
+
+-- A textual program names its variables, and the parser rejects a name that no binder
+-- binds. Without the ledger's checks, that name is a free variable, as in the other
+-- formats: `free-var.uplc` is the program of `free-var.flat_hex`.
+/--
+error: Decoding error in 'Tests/Issues/Issue108/free-var.uplc': parse error at byte 25: unbound variable y
+-/
+#guard_msgs in
+#import_uplc freeVarTextual PlutusV3 textual "Tests/Issues/Issue108/free-var.uplc"
+
+/-- info: Successfully decoded textual 'Tests/Issues/Issue108/free-var.uplc' -/
+#guard_msgs in
+set_option plutusCore.ledgerChecks false in
+#import_uplc freeVarTextualUnchecked PlutusV3 textual "Tests/Issues/Issue108/free-var.uplc"
+
+#guard reprStr freeVarTextualUnchecked.script == reprStr freeVarUnchecked.script
 
 /-! ## `#import_blueprints`
 
@@ -561,5 +580,72 @@ error: semantics variant 'B' is not the one the ledger uses for PlutusV2 at prot
 #guard_msgs in
 run_cmd verifyApplied { version := "v2", template := unitTemplateV2, applied := unitAppliedV2, semantics := "B",
                         args := "(protocolVersion := 11)" }
+
+/-! ### The other checks on applied validators
+
+The cases above fail on free variables, on bytes after the bytestring and on the Plutus
+Core version. These fail on the other checks, in the order `#import_uplc`'s cases take
+them. -/
+
+/-- `(program 1.0.0 (lam p (lam r (lam ctx [(builtin serialiseData) p]))))`, and applied. -/
+def serialiseDataTemplateV1 : String := "480100002223766007"
+def serialiseDataAppliedV1  : String := "4e0100003222376600698101070001"
+/-- `(program 1.1.0 (lam p (lam ctx (con (list (list ... integer)) []))))`, with the 16
+    lists, 33 nodes, of `big-type.uplc`, and applied. -/
+def bigTypeTemplateV3 : String := "581a010100224bd6f5bd6f5bd6f5bd6f5bd6f5bd6f5bd6f5bd6f5801"
+def bigTypeAppliedV3  : String := "58200101003224bd6f5bd6f5bd6f5bd6f5bd6f5bd6f5bd6f5bd6f580980101070001"
+/-- `(program 1.1.0 (lam p (lam ctx (constr 0 (con unit ()) ... (con unit ())))))`, with
+    1,025 fields, and applied. -/
+def bigConstrTemplateV3 : String := (include_str "Issue108/big-constr-template.cbor_hex").trim
+def bigConstrAppliedV3  : String := (include_str "Issue108/big-constr-applied.cbor_hex" ).trim
+
+-- PlutusV3 is available from protocol version 9. The ledger uses semantics variant C for
+-- PlutusV3 at every protocol version before 11, so `(protocolVersion := 8)` is allowed
+-- with it, and the checks are made at 8.
+/--
+error: applied script of 'applied' is not a PlutusV3 script that the ledger accepts at protocol version 8: PlutusV3 is not available at protocol version 8, only from 9
+(`set_option plutusCore.ledgerChecks false in` imports it without the ledger's checks.)
+-/
+#guard_msgs in
+run_cmd verifyApplied { version := "v3", template := unitTemplateV3, applied := unitAppliedV3, semantics := "C",
+                        args := "(protocolVersion := 8)" }
+
+-- An indefinite-length bytestring, which 1.64 does not read as a script.
+/-- error: applied script: expected a definite-length CBOR bytestring -/
+#guard_msgs in
+run_cmd verifyApplied { version := "v3", template := unitTemplateV3, applied := "5f" ++ unitAppliedV3 ++ "ff",
+                        semantics := "E" }
+
+-- `serialiseData` is available to PlutusV1 only from protocol version 11, so not at 10, the
+-- latest at which the ledger uses semantics variant B.
+/--
+error: applied script of 'applied' is not a PlutusV1 script that the ledger accepts at protocol version 10: the builtin SerializeData is not available to PlutusV1 at protocol version 10, only from 11
+(`set_option plutusCore.ledgerChecks false in` imports it without the ledger's checks.)
+-/
+#guard_msgs in
+run_cmd verifyApplied { version := "v1", template := serialiseDataTemplateV1, applied := serialiseDataAppliedV1,
+                        semantics := "B" }
+
+/--
+error: applied script of 'applied' is not a PlutusV3 script that the ledger accepts at protocol version 11: the type of a constant has 33 nodes, more than the 32 that protocol version 11 allows
+(`set_option plutusCore.ledgerChecks false in` imports it without the ledger's checks.)
+-/
+#guard_msgs in
+run_cmd verifyApplied { version := "v3", template := bigTypeTemplateV3, applied := bigTypeAppliedV3, semantics := "E" }
+
+/--
+error: applied script of 'applied' is not a PlutusV3 script that the ledger accepts at protocol version 11: a constr has 1025 fields, more than the 1024 that protocol version 11 allows
+(`set_option plutusCore.ledgerChecks false in` imports it without the ledger's checks.)
+-/
+#guard_msgs in
+run_cmd verifyApplied { version := "v3", template := bigConstrTemplateV3, applied := bigConstrAppliedV3,
+                        semantics := "E" }
+
+-- With the checks off, the applied script with a free variable is decoded without them.
+-- `#verify_blueprint` gets as far as the checking environment, which is empty here.
+/-- error: checking environment does not match loaded modules, Lean, solver or options -/
+#guard_msgs in
+set_option plutusCore.ledgerChecks false in
+run_cmd verifyApplied { version := "v3", template := freeVarTemplateV3, applied := freeVarAppliedV3, semantics := "E" }
 
 end Tests.Issue108

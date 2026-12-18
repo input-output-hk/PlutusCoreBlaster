@@ -365,7 +365,8 @@ The program must be a script that the ledger accepts in language `<lang>` at maj
 version `<n>`, mainnet's (`mainnetPV`) when it is not given, whatever its arguments: see
 `checkProgram`. For `single_cbor_hex` and `double_cbor_hex`, its CBOR must also be what the
 ledger accepts (`deserialiseScript`). `set_option plutusCore.ledgerChecks false in` turns
-these checks off.
+these checks off. Then a `textual` program, like one in any other format, may have free
+variables: a name that no binder binds is one (see `programFromString`).
 
 Example:
 ```lean4
@@ -484,7 +485,9 @@ def importUplcImp : CommandElab := fun stx => do
   /-- Parses a textual UPLC file and returns the resulting expression -/
   parseTextualUplc (filename : String) (check : ImportCheck) : TermElabM Expr := do
     let content ← readFileContents filename
-    match programFromString content with
+    -- Free variables are one of the ledger's checks, so without them a name that no
+    -- binder binds is a free variable, as a free index is in the other formats.
+    match programFromString content (allowFreeVariables := check.isNone) with
     | .ok p =>
         checkDecoded filename check p
         logInfo s!"Successfully decoded textual '{filename}'"

@@ -2649,3 +2649,26 @@ private def parsedValue? (s : String) : Option PlutusCore.Value.Value :=
 
 -- So is an out-of-range literal, even when the final sum would fit.
 #guard (programFromString? "(program 1.0.0 (con value [(#, [(#, 170141183460469231731687303715884105728), (#, -1)])]))").isNone
+
+-- ─────────────────────────────────────────────────────────────────────────
+-- free variables
+-- ─────────────────────────────────────────────────────────────────────────
+
+-- A name that no binder binds is a parse error, unless the parse accepts free variables,
+-- as 1.64's parser does.
+#guard programFromString "(program 1.0.0 x)" matches .error "parse error at byte 16: unbound variable x"
+#guard programFromString "(program 1.0.0 x)" (allowFreeVariables := true) matches .ok (.Program _ (.Var 0))
+
+-- The `j`-th distinct free name is the `j`-th variable past the binders in scope: `x`,
+-- met first, is 1 under `lam a` and 0 at the top, and `y` is 1 at the top.
+#guard programFromString "(program 1.0.0 [(lam a [x a]) y x])" (allowFreeVariables := true)
+  matches .ok (.Program _ (.Apply (.Apply (.Lam (.Apply (.Var 1) (.Var 0))) (.Var 1)) (.Var 0)))
+
+-- A binder still shadows a free name, and the free names met in a `constr`'s fields, which
+-- `many` parses, are kept.
+#guard programFromString "(program 1.1.0 (constr 0 x (lam x x) y x))" (allowFreeVariables := true)
+  matches .ok (.Program _ (.Constr 0 [.Var 0, .Lam (.Var 0), .Var 1, .Var 0]))
+
+-- A closed program is the same either way.
+#guard programFromString "(program 1.0.0 (lam x (lam y [y x])))" (allowFreeVariables := true)
+  matches .ok (.Program _ (.Lam (.Lam (.Apply (.Var 0) (.Var 1)))))

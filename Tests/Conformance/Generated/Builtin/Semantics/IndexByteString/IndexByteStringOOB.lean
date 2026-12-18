@@ -7,6 +7,9 @@ namespace Tests.Conformance.Generated.Builtin.Semantics.IndexByteString.IndexByt
 
 open Tests.Conformance
 
+-- 1.64's conformance runner makes none of the ledger's checks.
+set_option plutusCore.ledgerChecks false
+
 /-- info: Successfully decoded textual '.plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/semantics/indexByteString/indexByteStringOOB/indexByteStringOOB.uplc' -/
 #guard_msgs in
 #import_uplc builtin_semantics_indexByteString_indexByteStringOOB PlutusV3 textual ".plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/semantics/indexByteString/indexByteStringOOB/indexByteStringOOB.uplc"

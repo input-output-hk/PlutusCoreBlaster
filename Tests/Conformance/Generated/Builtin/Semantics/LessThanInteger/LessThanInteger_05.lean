@@ -7,6 +7,9 @@ namespace Tests.Conformance.Generated.Builtin.Semantics.LessThanInteger.LessThan
 
 open Tests.Conformance
 
+-- 1.64's conformance runner makes none of the ledger's checks.
+set_option plutusCore.ledgerChecks false
+
 /-- info: Successfully decoded textual '.plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/semantics/lessThanInteger/lessThanInteger-05/lessThanInteger-05.uplc' -/
 #guard_msgs in
 #import_uplc builtin_semantics_lessThanInteger_lessThanInteger_05 PlutusV3 textual ".plutus-conformance/plutus-conformance/test-cases/uplc/evaluation/builtin/semantics/lessThanInteger/lessThanInteger-05/lessThanInteger-05.uplc"
